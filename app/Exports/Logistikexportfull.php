@@ -66,6 +66,7 @@ class LogistikExportFull implements
      *       money | dt (tanggal+jam) | date | time
      */
     private const RAW = [
+        ['sumber', 'text'],
         ['tanggal_naik_logistik', 'dt'],
         ['rencana_kirim', 'dt'],
         ['transport_lead_time', 'text'],
@@ -222,6 +223,12 @@ class LogistikExportFull implements
         return count($this->rawCols());
     }
 
+    /** JAKARTA atau PASURUAN, ditentukan dari tabel sumber export */
+protected function sumberLabel(): string
+{
+    $kunci = strtolower(static::class . '|' . $this->tabel);
+    return str_contains($kunci, 'pasuruan') ? 'PASURUAN' : 'JAKARTA';
+}
     /** dipakai subclass (LogistikReportData): tabel kerja dengan alias */
     protected function source(string $alias)
     {
@@ -288,10 +295,27 @@ class LogistikExportFull implements
      * Kolom yang dipakai export: baseColumns() diurutkan & diberi label seperti tabel web.
      * Kolom yang tidak masuk urutan web tetap ikut, ditaruh setelahnya.
      */
-    protected function columns(): array
-    {
-        return $this->cols ??= $this->urutWeb($this->baseColumns());
-    }
+  protected function columns(): array
+{
+    return $this->cols ??= $this->sumberDiDepan($this->urutWeb($this->baseColumns()));
+}
+
+/** Buang kolom sumber bawaan (kalau ada), lalu taruh satu kolom "Sumber" paling depan. */
+protected function sumberDiDepan(array $cols): array
+{
+    $cols = array_values(array_filter($cols, fn($c) => strtolower((string) $c[0]) !== 'sumber'));
+
+    $label = $this->sumberLabel();
+    $ada   = $this->tblHas('sumber');   // view gabungan: pakai nilai per baris
+
+    array_unshift($cols, [
+        'Sumber',
+        'text',
+        $ada ? fn($r) => (string) ($r->sumber ?? '') : fn($r) => $label,
+    ]);
+
+    return $cols;
+}
 
     /**
      * Kolom apa adanya: nama DB (urut RAW) lalu kolom "[Hitung] ...".
@@ -299,7 +323,7 @@ class LogistikExportFull implements
      */
     protected function baseColumns(): array
     {
-        $c = [];
+       
 
         // ---------- BAGIAN 1: KOLOM DATABASE ----------
         foreach ($this->rawCols() as [$col, $type]) {

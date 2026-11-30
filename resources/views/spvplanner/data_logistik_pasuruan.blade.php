@@ -424,7 +424,7 @@ $('#btnExportExcel, #btnExportLaporan').on('click', function (e) {
         $b.css({ pointerEvents: 'none', opacity: .6 });
         setTimeout(function () { $b.css({ pointerEvents: '', opacity: '' }); }, 120000);
     }
-});
+});         
     });
     </script>
 

@@ -138,7 +138,9 @@ class LogistikReportData extends LogistikExportFull implements WithEvents, WithT
             ['Bulan Shipment', 'raw', fn($r) => ($t = strtotime((string) ($r->tanggal_shipment ?? '')))
                 ? date('m', $t) . ' ' . $bln[(int) date('n', $t)] : 'Tanpa Tanggal'],
         ];
-
+// lalu diurutkan & diberi label seperti tabel web
+$base = $this->urutWeb($base);
+$base = $this->sumberDiDepan($base);   // <-- BARU: Sumber paling depan
         return $this->extraCols = array_merge($base, $extra, $this->rankColumns());
     }
 
