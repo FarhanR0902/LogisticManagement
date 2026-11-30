@@ -1164,7 +1164,10 @@ class ManagerController extends Controller
             'create_tgl_pasuruan'        => 'create_tgl_pasuruan',
             default                      => 'periode_shipment_pasuruan',
         };
-
+$periode = array_values(array_filter((array) $request->input('periode', []), 'strlen'));
+if ($periode && $col === 'periode_shipment_pasuruan') {
+    $query->whereIn('periode_shipment_pasuruan', $periode);
+}
         $from = $request->input('date_from');
         $to   = $request->input('date_to');
         if ($from && $to && $from > $to) {
@@ -1194,9 +1197,11 @@ class ManagerController extends Controller
         if ($from) $query->whereDate($col, '>=', $from);
         if ($to)   $query->whereDate($col, '<=', $to);
 
-        if (preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
-            $query->whereYear($col, $m[1])->whereMonth($col, $m[2]);
-        }
+       if (preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
+    $query->whereYear($col, $m[1])->whereMonth($col, $m[2]);
+} elseif (ctype_digit($month) && (int) $month >= 1 && (int) $month <= 12) {
+    $query->whereMonth($col, (int) $month);
+}
         if (ctype_digit($year)) {
             $query->whereYear($col, $year);
         }
@@ -1648,33 +1653,39 @@ class ManagerController extends Controller
     /* =========================================================================
      *  PASURUAN — DATA LOGISTIK (halaman + AJAX read-only)
      * ========================================================================= */
-    public function dataLogistikPasuruan()
-    {
-        $planners = $this->cachedListPasuruanManager('planner_pasuruan');
-        $areas    = $this->cachedListPasuruanManager('area_pasuruan');
+public function dataLogistikPasuruan()
+{
+    $planners = $this->cachedListPasuruanManager('planner_pasuruan');
+    $areas    = $this->cachedListPasuruanManager('area_pasuruan');
 
-        return view('manager.data_logistik_pasuruan', compact('planners', 'areas'));
-    }
+    $periodeList = Cache::remember('manager_pasuruan_list_periode', 3600, function () {
+        return DB::table('logistik_pengiriman_pasuruan')
+            ->select('periode_shipment_pasuruan')
+            ->whereNotNull('periode_shipment_pasuruan')
+            ->where('periode_shipment_pasuruan', '!=', '')
+            ->groupBy('periode_shipment_pasuruan')
+            ->orderByRaw("STR_TO_DATE(CONCAT('01-', periode_shipment_pasuruan), '%d-%m-%Y') DESC")
+            ->pluck('periode_shipment_pasuruan');
+    });
+
+    return view('manager.data_logistik_pasuruan', compact('planners', 'areas', 'periodeList'));
+}
 
     public function dataLogistikPasuruanAjax(Request $request)
     {
-        $query = LogistikPengirimanPasuruan::query();
-        $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
+       $query = LogistikPengirimanPasuruan::query();
 
-        if ($request->filled('date')) {
-            $query->whereDate('tanggal_shipment_pasuruan', $request->date);
-        }
-        $mDrop = (string) $request->input('month', '');
-        if (ctype_digit($mDrop) && (int) $mDrop >= 1 && (int) $mDrop <= 12) {
-            $query->where('periode_shipment_pasuruan', 'like', sprintf('%02d-', (int) $mDrop) . '%');
-        }
-        $yDrop = (string) $request->input('year', '');
-        if (ctype_digit($yDrop)) {
-            $query->where('periode_shipment_pasuruan', 'like', '%-' . $yDrop);
-        }
-        if ($request->filled('planner')) {
-            $query->where('planner_pasuruan', $request->planner);
-        }
+// filter dari link dashboard (referer) sebagai dasar, filter dropdown di halaman menimpanya
+$own = array_filter(
+    $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area']),
+    fn($v) => $v !== null && $v !== '' && $v !== []
+);
+$merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
+$this->applyFilterPasuruan($query, $merged);
+
+if ($request->filled('planner')) {
+    $query->where('planner_pasuruan', $request->planner);
+}
         $areaDrop = array_values(array_filter((array) $request->input('area', []), 'strlen'));
         if ($areaDrop) {
             $query->whereIn('area_pasuruan', $areaDrop);

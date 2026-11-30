@@ -503,6 +503,8 @@ Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
         ->name('full.data.logistik.ajax');
     Route::post('/logistik/import-qty-pgi', [SpvPlannerController::class, 'importQtyPgi'])
         ->name('logistik.importQtyPgi');
+        Route::post('/spvplanner/cek-perubahan', [SpvPlannerController::class, 'cekPerubahan'])
+    ->name('spvplanner.cek-perubahan');
     Route::get('/data-logistik-pasuruan', [SpvPlannerController::class, 'dataLogistikPasuruan'])
         ->name('spvplanner.data.pasuruan');
     Route::post('/spvplanner/tarif/import', [App\Http\Controllers\Spv\TarifPengirimanController::class, 'import'])
@@ -516,7 +518,11 @@ Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
 
     Route::post('/spvplanner/tarif/bulk-update', [App\Http\Controllers\Spv\TarifPengirimanController::class, 'bulkUpdate'])
         ->name('spvplanner.tarif.bulk-update');
+Route::get('/spvplanner/data-logistik-pasuruan/export-full',
+    [SpvPlannerController::class, 'exportPasuruanFull'])->name('spvplanner.pasuruan.export.full');
 
+Route::get('/spvplanner/data-logistik-pasuruan/export-report',
+    [SpvPlannerController::class, 'exportPasuruanReport'])->name('spvplanner.pasuruan.export.report');
     // route baru untuk AJAX DataTables
     Route::post('/data-logistik-pasuruan/ajax', [SpvPlannerController::class, 'dataLogistikPasuruanAjax'])
         ->name('spvplanner.data.pasuruan.ajax');
@@ -609,6 +615,8 @@ Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
         '/spvplanner/update-gudang23',
         [PlannerController::class, 'updateGudang23']
     )->name('spvplanner.updateGudang23');
+   Route::get('/spvplanner/import-dates', [PlannerController::class, 'importDates'])
+    ->name('spvplanner.importDates');
     Route::post('/archive', [SpvPlannerController::class, 'archive'])
         ->name('spvplanner.archive');
     Route::get(
@@ -979,6 +987,8 @@ Route::prefix('pasuruan')->group(function () {
         ->name('pasuruan.deleteFiltered');
     Route::get('/export-full', [PasuruanController::class, 'exportFull'])
         ->name('pasuruan.export.full');
+        Route::get('/pasuruan/export-report', [PasuruanController::class, 'exportReport'])
+    ->name('pasuruan.export.report');
 
     Route::post('/data-ajax-pasuruan', [PasuruanController::class, 'dataAjaxPasuruan'])
         ->name('pasuruan.dataAjaxPasuruan');

@@ -584,76 +584,75 @@ public function dataGabunganAjax(Request $request)
         'data'            => $data,
     ]);
 }
-   private function applyFilterPasuruan($query, $request)
+ private function applyFilterPasuruan($query, $request)
 {
     $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
-    if (!empty($areas)) {
-        $query->whereIn('area_pasuruan', $areas);
+    if (!empty($areas)) $query->whereIn('area_pasuruan', $areas);
+
+    $areaPulau = [];
+    foreach (array_filter((array) $request->input('pulau', []), 'strlen') as $p) {
+        if (isset(self::PULAU_MAP[$p])) $areaPulau = array_merge($areaPulau, self::PULAU_MAP[$p]);
     }
-  $areaPulau = [];
-foreach (array_filter((array) $request->input('pulau', []), 'strlen') as $p) {
-    if (isset(self::PULAU_MAP[$p])) $areaPulau = array_merge($areaPulau, self::PULAU_MAP[$p]);
-}
-if (!empty($areaPulau)) $query->whereIn('area_pasuruan', $areaPulau);
+    if (!empty($areaPulau)) $query->whereIn('area_pasuruan', $areaPulau);
 
-$dists = array_values(array_filter((array) $request->input('dist_channel', []), 'strlen'));
-if (!empty($dists)) $query->whereIn('dist_channel_pasuruan', $dists);
+    $dists = array_values(array_filter((array) $request->input('dist_channel', []), 'strlen'));
+    if (!empty($dists)) $query->whereIn('dist_channel_pasuruan', $dists);
 
-    $basis = $request->input('tgl_basis');
-
-    // rencana_kirim -> kolom rencana; lainnya -> tanggal_terima_po
-    $col = in_array($basis, ['rencana_kirim', 'rencana_kirim_pasuruan'], true)
-        ? 'rencana_kirim_pasuruan'
-        : 'tanggal_terima_po_pasuruan';
-
-    // basis periode_shipment (default): bulan/tahun memakai teks "MM-YYYY"
-    $byPeriode = !in_array($basis, ['rencana_kirim', 'rencana_kirim_pasuruan', 'tanggal_naik_logistik'], true);
+    // basis: periode shipment (default) | tanggal naik logistik | rencana kirim
+    $col = match ($request->input('tgl_basis')) {
+        'rencana_kirim', 'rencana_kirim_pasuruan'                  => 'rencana_kirim_pasuruan',
+        'tanggal_naik_logistik', 'tanggal_terima_po_pasuruan'      => 'tanggal_terima_po_pasuruan',
+        default                                                     => 'periode_shipment_pasuruan',
+    };
+    $byPeriode = $col === 'periode_shipment_pasuruan';
+    $dateCol   = $byPeriode ? 'tanggal_shipment_pasuruan' : $col;
 
     $from = $request->input('date_from');
     $to   = $request->input('date_to');
-    if ($from && $to && $from > $to) {
-        [$from, $to] = [$to, $from];
-    }
-    if ($from) $query->whereDate($col, '>=', $from);
-    if ($to)   $query->whereDate($col, '<=', $to);
+    if ($from && $to && $from > $to) [$from, $to] = [$to, $from];
 
-    if ($request->filled('date')) {
-        $query->whereDate($col, $request->date);
-    }
+    if ($request->filled('date')) $query->whereDate($dateCol, $request->date);
+    if ($from) $query->whereDate($dateCol, '>=', $from);
+    if ($to)   $query->whereDate($dateCol, '<=', $to);
 
-    $months = array_values(array_filter((array) $request->input('month', []), 'strlen'));
-    $year   = $request->input('year');
-    $year   = is_array($year) ? null : $year;
-
-    $validMonths = [];
-    foreach ($months as $mo) {
+    // bulan: "YYYY-MM" (link dashboard) atau angka 1-12 (dropdown)
+    $ym = []; $nums = [];
+    foreach (array_filter((array) $request->input('month', []), 'strlen') as $mo) {
         if (preg_match('/^(\d{4})-(\d{2})$/', (string) $mo, $m)) {
-            $validMonths[] = [$m[1], $m[2]];
+            $ym[] = [$m[1], $m[2]];
+        } elseif (ctype_digit((string) $mo) && (int) $mo >= 1 && (int) $mo <= 12) {
+            $nums[] = (int) $mo;
         }
     }
 
-    if ($validMonths) {
+    if ($ym) {
         if ($byPeriode) {
-            $query->whereIn('periode_shipment_pasuruan',
-                array_map(fn ($v) => $v[1] . '-' . $v[0], $validMonths));
+            $query->whereIn('periode_shipment_pasuruan', array_map(fn($v) => $v[1] . '-' . $v[0], $ym));
         } else {
-            $query->where(function ($w) use ($validMonths, $col) {
-                foreach ($validMonths as [$y, $mm]) {
-                    $w->orWhere(function ($x) use ($col, $y, $mm) {
-                        $x->whereYear($col, $y)->whereMonth($col, $mm);
-                    });
+            $query->where(function ($w) use ($ym, $col) {
+                foreach ($ym as [$y, $mm]) {
+                    $w->orWhere(fn($x) => $x->whereYear($col, $y)->whereMonth($col, $mm));
                 }
             });
         }
     }
-    if ($year) {
+    if ($nums) {
+        $byPeriode
+            ? $query->where(function ($w) use ($nums) {
+                foreach ($nums as $n) $w->orWhere('periode_shipment_pasuruan', 'like', sprintf('%02d-', $n) . '%');
+            })
+            : $query->whereIn(DB::raw("MONTH({$col})"), $nums);
+    }
+
+    $year = $request->input('year');
+    if (!is_array($year) && ctype_digit((string) $year)) {
         $byPeriode
             ? $query->where('periode_shipment_pasuruan', 'like', '%-' . $year)
             : $query->whereYear($col, $year);
     }
+
     return $query;
 }
-
 private function withDashFilters(Request $request): Request
 {
     $ref = [];
@@ -1758,22 +1757,17 @@ public function dataLogistikDetailPasuruan(Request $request)
     $query = LogistikPengirimanPasuruan::query();
  
     $this->filterByDistChannelPasuruan($query);
-    $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
- 
-    $areaIn = array_values(array_filter((array) $request->input('area', []), 'strlen'));
-    if ($areaIn) $query->whereIn('area_pasuruan', $areaIn);
+  // filter dari link dashboard (referer) jadi dasar, dropdown di halaman menimpanya
+$own = array_filter(
+    $request->only(['tgl_basis', 'date_from', 'date_to', 'month', 'year', 'area']),
+    fn($v) => $v !== null && $v !== '' && $v !== []
+);
+$merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
+$this->applyFilterPasuruan($query, $merged);
 
-    if ($request->filled('planner') && !is_array($request->planner)) {
-        $query->where('planner_pasuruan', $request->planner);
-    }
-    if ($request->filled('date') && !is_array($request->date)) {
-        $query->whereDate('tanggal_terima_po_pasuruan', $request->date);
-    }
-
-    $mo = $request->input('month');
-    if (!is_array($mo) && ctype_digit((string) $mo)) {
-        $query->whereMonth('tanggal_terima_po_pasuruan', (int) $mo);
-    }
+if ($request->filled('planner') && !is_array($request->planner)) {
+    $query->where('planner_pasuruan', $request->planner);
+}
     $yr = $request->input('year');
     if (!is_array($yr) && ctype_digit((string) $yr)) {
         $query->whereYear('tanggal_terima_po_pasuruan', (int) $yr);

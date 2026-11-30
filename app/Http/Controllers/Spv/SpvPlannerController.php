@@ -7,8 +7,15 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\LogistikPengiriman;
+use App\Imports\CekPerubahanImport;
 use App\Models\LogistikPengirimanPasuruan;
 use App\Models\TarifPengiriman;
+use App\Exports\PasuruanExportFull;
+use App\Exports\PasuruanReportData;
+use App\Exports\PasuruanReportExport;
+use App\Exports\LogistikReportDashboard;
+use App\Exports\XlsxSlicerInjector;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\PlannerExport;
 use App\Imports\PasuruanImport;
@@ -114,30 +121,118 @@ class SpvPlannerController extends Controller
     {
         return Excel::download(new PasuruanExport(), 'Data_Logistik_Pasuruan.xlsx');
     }
+    /**
+ * Query terfilter untuk export. Filter SAMA dengan dataLogistikPasuruanAjax()
+ * supaya isi Excel = isi tabel di halaman.
+ */
+private function exportQueryPasuruan(Request $request)
+{
+    $q = DB::table('logistik_pengiriman_pasuruan');
 
-    public function importQtyPgi(Request $request)
-    {
-        $request->validate([
-            'file' => 'required|mimes:xlsx,xls,csv',
-        ]);
+    // filter dari dashboard (tgl_basis, month, year, area, pulau, dist_channel, ...)
+    $this->applyFilterPasuruan($q, $this->dashRequestPasuruan($request));
 
-        $import = new UpdateQtyPgiImport;
-        Excel::import($import, $request->file('file'));
+    // filter dropdown di halaman
+    if ($request->filled('date'))    $q->whereDate('tanggal_terima_po_pasuruan', $request->date);
+    if ($request->filled('month'))   $q->whereMonth('tanggal_terima_po_pasuruan', $request->month);
+    if ($request->filled('year'))    $q->whereYear('tanggal_terima_po_pasuruan', $request->year);
+    if ($request->filled('planner')) $q->where('planner_pasuruan', $request->planner);
+    if ($request->filled('area'))    $q->where('area_pasuruan', $request->area);
 
-        $message = "Qty DO: {$import->getQtyUpdated()} baris berhasil diupdate.";
-
-        if ($import->getQtySkipped() > 0) {
-            $message .= " {$import->getQtySkipped()} baris dilewati.";
-        }
-        if (!empty($import->getQtyNotFound())) {
-            $message .= " Qty tidak ketemu: " . implode(' | ', array_slice($import->getQtyNotFound(), 0, 5));
-            if (count($import->getQtyNotFound()) > 5) {
-                $message .= " (dan " . (count($import->getQtyNotFound()) - 5) . " lainnya)";
+    // search box DataTables
+    $s = trim((string) $request->input('search', ''));
+    if ($s !== '') {
+        $q->where(function ($w) use ($s) {
+            foreach ([
+                'no_shipment_pasuruan', 'tujuan_pasuruan', 'area_pasuruan',
+                'nama_driver_pasuruan', 'no_pol_pasuruan', 'planner_pasuruan',
+                'mobil_pasuruan', 'ekspedisi_pasuruan', 'pic_monitoring_pasuruan',
+                'customer_reference_pasuruan', 'sales_document_pasuruan',
+                'no_do_pasuruan', 'no_delivery_pasuruan',
+            ] as $col) {
+                $w->orWhere($col, 'like', "%{$s}%");
             }
+        });
+    }
+
+    return $q;
+}
+
+/** Export data cepat (sama dengan PasuruanController::exportFull) */
+public function exportPasuruanFull(Request $request)
+{
+    set_time_limit(0);
+    ini_set('memory_limit', '1G');
+
+    return Excel::download(
+        new PasuruanExportFull($this->exportQueryPasuruan($request)),
+        'Data_Logistik_Pasuruan_' . date('Ymd_His') . '.xlsx'
+    );
+}
+
+/** Laporan + Dashboard + Slicer (sama dengan PasuruanController::exportReport) */
+public function exportPasuruanReport(Request $request)
+{
+    set_time_limit(0);
+    ini_set('memory_limit', '2G');
+
+    // filter jalan di tabel asli, hasilnya cuma ID
+    $filtered = $this->exportQueryPasuruan($request);
+    $builder  = PasuruanReportData::base()->whereIn('id', $filtered->select('id'));
+
+    $info = collect([
+        'Area'    => $request->area,
+        'Planner' => $request->planner,
+        'Tanggal' => $request->date,
+        'Bulan'   => $request->month,
+        'Tahun'   => $request->year,
+    ])->filter()->map(fn($v, $k) => "{$k}=" . (is_array($v) ? implode('|', $v) : $v))->implode(', ');
+
+    $name = 'Laporan_Pasuruan_' . date('Ymd_His') . '.xlsx';
+
+    Excel::store(
+        new PasuruanReportExport($builder, $info ? "Filter: {$info}" : '', $request->boolean('ringan')),
+        "exports/{$name}",
+        'local'
+    );
+    $full = Storage::disk('local')->path("exports/{$name}");
+
+    XlsxSlicerInjector::inject($full, 'Dashboard', [
+        'Rk Area', 'Rk Dist Channel', 'Rk Ekspedisi', 'Rk Tujuan',
+        'Rk Planner', 'Rk PIC Monitoring', 'Tahun Shipment', 'Bulan Shipment',
+    ], LogistikReportDashboard::slicerSlots());
+
+    return response()->download($full)->deleteFileAfterSend(true);
+}
+
+ public function importQtyPgi(Request $request)
+{
+    $request->validate([
+        'file' => 'required|mimes:xlsx,xls,csv',
+        'mode' => 'nullable|in:koreksi,do,semua',
+    ]);
+
+    $mode = in_array($request->input('mode'), ['koreksi', 'do'], true)
+        ? $request->input('mode')
+        : 'semua';
+
+    $import = new UpdateQtyPgiImport($mode);
+    Excel::import($import, $request->file('file'));
+
+    $message = "Qty DO: {$import->getQtyUpdated()} baris berhasil diupdate.";
+
+    if ($import->getQtySkipped() > 0) {
+        $message .= " {$import->getQtySkipped()} baris dilewati.";
+    }
+    if (!empty($import->getQtyNotFound())) {
+        $message .= " Qty tidak ketemu: " . implode(' | ', array_slice($import->getQtyNotFound(), 0, 5));
+        if (count($import->getQtyNotFound()) > 5) {
+            $message .= " (dan " . (count($import->getQtyNotFound()) - 5) . " lainnya)";
         }
-        if (!empty($import->getQtyAmbiguous())) {
-            $message .= " Qty ambigu: " . implode(' | ', array_slice($import->getQtyAmbiguous(), 0, 5));
-        }
+    }
+    if (!empty($import->getQtyAmbiguous())) {
+        $message .= " Qty ambigu: " . implode(' | ', array_slice($import->getQtyAmbiguous(), 0, 5));
+    }
 
         $message .= " || PGI Date: {$import->getPgiUpdated()} baris berhasil diupdate.";
 
@@ -150,7 +245,14 @@ class SpvPlannerController extends Controller
             $message .= " || Kirim Kontribusi & Biaya Kirim: {$import->getBiayaKirimUpdated()} shipment "
                 . "({$import->getKontribusiRowsUpdated()} baris DO) berhasil diupdate.";
         }
-
+        $changed = $import->getChangedCols();
+if (!empty($changed)) {
+    $parts = [];
+    foreach ($changed as $col => $n) {
+        $parts[] = "{$col}: {$n} baris";
+    }
+    $message .= " || Koreksi data: " . implode(', ', $parts) . ".";
+}
         $redirect = redirect()->back()->with('success', $message);
 
         // peringatan / shipment yang dilewati
@@ -165,6 +267,24 @@ class SpvPlannerController extends Controller
 
         return $redirect;
     }
+
+    public function cekPerubahan(Request $request)
+{
+    $request->validate(['file' => 'required|mimes:xlsx,xls,csv']);
+
+    $cek = new CekPerubahanImport();
+    Excel::import($cek, $request->file('file'));
+
+    return response()->json([
+        'baris_excel'     => $cek->rowsChecked,
+        'grup_dicek'      => $cek->groupsChecked,
+        'grup_sama'       => $cek->groupsSame,
+        'total_beda'      => count($cek->diffs),
+        'tidak_ditemukan' => count($cek->notFound),
+        'beda'            => $cek->diffs,
+        'not_found'       => $cek->notFound,
+    ]);
+}
     /* =====================================================
      * REASON LISTS
      * ===================================================== */

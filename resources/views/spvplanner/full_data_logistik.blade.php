@@ -1046,17 +1046,31 @@
                 </p>
             </div>
 
-            <div class="tool-card">
-                <h3 class="tool-title">📥 Import Qty DO, PGI Date, Tonase, Kubikasi</h3>
-                <form action="{{ route('logistik.importQtyPgi') }}" method="POST" enctype="multipart/form-data">
-                    @csrf
-                    <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
-                    <button type="submit" class="btn-primary-x">Import Data</button>
-                </form>
-                <p class="tool-sub">
-                    Memperbarui Qty DO, PGI Date, Tonase, dan Kubikasi pada data yang sudah ada.
-                </p>
-            </div>
+           <div class="tool-card">
+    <h3 class="tool-title">📥 Import Update Data Shipment</h3>
+    <form action="{{ route('logistik.importQtyPgi') }}" method="POST" enctype="multipart/form-data">
+        @csrf
+        <!-- @include('spvplanner.cek_perubahan') -->
+
+        <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+
+        <button type="submit" name="mode" value="koreksi" class="btn-primary-x">
+            Koreksi Ekspedisi / Route / Area
+        </button>
+        <button type="submit" name="mode" value="do" class="btn-primary-x">
+            Update Data DO
+        </button>
+        <button type="submit" name="mode" value="semua" class="btn-primary-x" style="opacity:.75">
+            Import Semua
+        </button>
+    </form>
+    <p class="tool-sub">
+        <b>Koreksi:</b> ekspedisi, route, mobil, area, kota, dist_channel.<br>
+        <b>Data DO:</b> no_do, sales_document, customer_reference, contract_end_date,
+        nilai_muatan, total_do_qty_car, total_kubik, total_tonase.<br>
+        <b>Semua:</b> semua di atas ditambah PGI Date, tanggal gudang, dan kirim_kontribusi.
+    </p>
+</div>
 
         </div>
 

@@ -17,30 +17,46 @@ use Maatwebsite\Excel\Concerns\WithCalculatedFormulas;
 /**
  * Import update rincian DO.
  *
+ * MODE (parameter constructor):
+ *   'koreksi' : HANYA koreksi data
+ *                 - per shipment        : ekpedisi, route, mobil
+ *                 - per shipment+tujuan : area, kota, dist_channel
+ *   'do'      : HANYA data per DO
+ *                 no_do, sales_document, customer_reference, contract_end_date,
+ *                 nilai_muatan, total_do_qty_car, total_kubik, total_tonase
+ *               (kirim_kontribusi/biaya_kirim/cr/hasil_* ikut dihitung ulang kalau total_kubik berubah)
+ *   'semua'   : perilaku lengkap seperti sebelumnya (default):
+ *               koreksi + data DO + act_pgi_date + kolom gudang + kirim_kontribusi dari Excel
+ *
  * 1 baris Excel = 1 DO = 1 baris di logistik_pengiriman.
  * Kunci: no_shipment + tujuan + no_do.
  *   - Baris lama yang no_do-nya masih kosong dipakai untuk DO pertama di tujuan itu.
  *   - DO berikutnya jadi baris baru (data shipment disalin dari baris saudaranya).
  *   - Tujuan yang belum ada di DB dibuat baris baru, seperti import biasa.
- * Tampilan (grup per shipment + tujuan) dan rincian DO sudah ditangani LogistikController.
  *
- * Nilai kosong di Excel tidak menimpa data lama. Tanggal, gudang, reason tidak disentuh.
- * ekpedisi, route, mobil : Excel menang (diupdate ke semua baris di shipment itu).
- * kubik / tonase         : apa adanya dari Excel, tidak dibulatkan.
+ * Nilai kosong di Excel tidak menimpa data lama.
+ *
+ * KOREKSI DATA (Excel menang, dibandingkan PER KOLOM, hanya kolom yang BEDA yang diubah):
+ *   - per shipment         : ekpedisi, route, mobil           (semua baris di shipment itu)
+ *   - per shipment+tujuan  : area, kota, dist_channel         (semua baris di tujuan itu)
  *
  * kirim_kontribusi per DO = biaya 1 mobil x total_kubik DO / SUM total_kubik shipment
- * biaya_kirim per tujuan  = SUM kirim_kontribusi DO di tujuan itu (ditulis ke semua baris DO tujuan tsb)
+ * biaya_kirim per tujuan  = SUM kirim_kontribusi DO di tujuan itu
  *
- * UPDATE KIRIM_KONTRIBUSI SAJA:
+ * UPDATE KIRIM_KONTRIBUSI SAJA (mode 'semua'):
  *   Template cukup berisi kolom no_shipment + kirim_kontribusi (kolom tujuan TIDAK diperlukan).
- *   Nilai = total biaya 1 mobil untuk shipment itu, dibagi ke semua DO shipment tsb
- *   (lintas tujuan) sesuai total_kubik yang sudah ada di DB. Satu baris per shipment.
- *   Kolom tujuan hanya dibutuhkan kalau Excel juga membawa data per DO
- *   (no_do, total_kubik, total_tonase, nilai_muatan, dst).
  */
 class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, WithCalculatedFormulas
 {
     private const TABLE = 'logistik_pengiriman';
+
+    public const MODE_SEMUA   = 'semua';
+    public const MODE_KOREKSI = 'koreksi';
+    public const MODE_DO      = 'do';
+
+    // true  = "Bandar Lampung" dan "BANDAR LAMPUNG" dianggap BEDA (akan ditimpa)
+    // false = dianggap sama (tidak diubah)
+    private const CASE_SENSITIVE = true;
 
     // tabel master tujuan
     private const MASTER_TABLE      = 'tujuanfillterr';
@@ -65,17 +81,22 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
         // 'namadiexcel' => 'PT Nama Di Master',
     ];
 
-    // Excel menang kalau beda dengan DB (berlaku ke semua baris di shipment itu)
+    // Excel menang kalau beda (berlaku ke semua baris di shipment itu)
     private const OVERWRITE_SHIPMENT = ['ekpedisi', 'route', 'mobil'];
+
+    // Excel menang kalau beda (berlaku ke semua baris di shipment + tujuan itu)
+    private const OVERWRITE_TUJUAN = ['area', 'kota', 'dist_channel'];
 
     // kolom gudang: 1=KACS, 2=SENTUL, 3=CCIE, 4=P5, 5=FIFATEX
     private const GUDANG_SUFFIX = ['', '_2', '_3', '_4', '_5'];
     private const GUDANG_BASE   = ['planning_loading', 'tanggal_tiba_gudang', 'tanggal_keluar_gudang'];
 
-    // hanya diisi kalau di DB masih kosong
+    // hanya diisi kalau di DB masih kosong (area/kota/dist_channel di baris yang SUDAH ada
+    // ditangani processTujuanFields, bukan di sini)
     private const FILL_IF_EMPTY = [
         'pulau',
         'area',
+        'kota',
         'dist_channel',
         'via_kirim',
         'kategori_ekspedisi',
@@ -112,8 +133,12 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
     private static $masterByTujuan = null;   // tujuan ternormalisasi => rows master
     private static $tarifByRoute   = null;   // route => rows tarif
 
+    private string $mode = self::MODE_SEMUA;
+
     private array $tujuanNotInMaster = [];
     private array $ekspedisiResolved = [];   // cache "route|ekspedisi" => nama di master
+    private array $colExists         = [];   // cache Schema::hasColumn
+    private ?array $generatedColsCache = null;
 
     private bool $hasOptimalCustomer       = false;
     private bool $hasReasonOptimalCustomer = false;
@@ -144,9 +169,8 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
     private int $generalSkipped = 0;
 
     // ===== hasil recalc biaya =====
-    // ===== hasil recalc biaya =====
     private int $biayaKirimUpdated = 0;
-    private int $kontribusiRowsUpdated = 0;   // <-- TAMBAH
+    private int $kontribusiRowsUpdated = 0;
     private array $biayaSkipped = [];
     private array $tarifNotFound = [];
     private array $tarifAmbiguous = [];
@@ -163,11 +187,16 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
     private array $kubikChanged = [];
 
     // no_shipment => [tujuan (huruf kecil) => true] yang ada di Excel
-    // (hanya terisi kalau Excel memang membawa kolom tujuan)
     private array $shipmentTujuan = [];
 
     // no_shipment => [ekpedisi/route/mobil] dari Excel
     private array $shipmentShared = [];
+
+    // no_shipment => [tujuan => [area/kota/dist_channel]] dari Excel
+    private array $tujuanShared = [];
+
+    // kolom => jumlah baris DB yang benar-benar berubah (koreksi data)
+    private array $changedCols = [];
 
     // no_shipment yang kapasitasnya perlu diambil ulang dari tarif
     private array $capacityRefresh = [];
@@ -181,6 +210,10 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
     private int $gudangUpdated = 0;
 
     // ================= GETTERS =================
+    public function getMode(): string
+    {
+        return $this->mode;
+    }
     public function getQtyUpdated(): int
     {
         return $this->qtyUpdated;
@@ -252,7 +285,7 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
     public function getKontribusiRowsUpdated(): int
     {
         return $this->kontribusiRowsUpdated;
-    }   // <-- TAMBAH
+    }
     public function getBiayaSkipped(): array
     {
         return $this->biayaSkipped;
@@ -274,17 +307,27 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
         return $this->gudangUpdated;
     }
 
-    public function __construct()
+    /** contoh: ['ekpedisi' => 12, 'route' => 12, 'area' => 3] */
+    public function getChangedCols(): array
     {
-        $this->hasOptimalCustomer       = Schema::hasColumn(self::TABLE, 'pengiriman_optimal_customer');
-        $this->hasReasonOptimalCustomer = Schema::hasColumn(self::TABLE, 'reason_optimal_customer');
-        $this->hasKirimKontribusi       = Schema::hasColumn(self::TABLE, 'kirim_kontribusi');
-        $this->hasCreatedAt             = Schema::hasColumn(self::TABLE, 'created_at');
-        $this->hasUpdatedAt             = Schema::hasColumn(self::TABLE, 'updated_at');
+        return $this->changedCols;
+    }
+
+    public function __construct(string $mode = self::MODE_SEMUA)
+    {
+        $this->mode = in_array($mode, [self::MODE_KOREKSI, self::MODE_DO], true)
+            ? $mode
+            : self::MODE_SEMUA;
+
+        $this->hasOptimalCustomer       = $this->hasCol('pengiriman_optimal_customer');
+        $this->hasReasonOptimalCustomer = $this->hasCol('reason_optimal_customer');
+        $this->hasKirimKontribusi       = $this->hasCol('kirim_kontribusi');
+        $this->hasCreatedAt             = $this->hasCol('created_at');
+        $this->hasUpdatedAt             = $this->hasCol('updated_at');
 
         foreach (self::GUDANG_BASE as $b) {
             foreach (self::GUDANG_SUFFIX as $s) {
-                if (Schema::hasColumn(self::TABLE, $b . $s)) {
+                if ($this->hasCol($b . $s)) {
                     $this->gudangCols[] = $b . $s;
                 }
             }
@@ -303,6 +346,60 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
                 ->groupBy(fn($r) => $this->normalizeTujuan($r->{self::MASTER_TUJUAN_COL}))
                 : collect();
         }
+    }
+
+    // ================= MODE HELPERS =================
+
+    /** mode yang menjalankan koreksi ekpedisi/route/mobil + area/kota/dist_channel */
+    private function doKoreksi(): bool
+    {
+        return in_array($this->mode, [self::MODE_SEMUA, self::MODE_KOREKSI], true);
+    }
+
+    /** mode yang menjalankan upsert data per DO */
+    private function doPerDo(): bool
+    {
+        return in_array($this->mode, [self::MODE_SEMUA, self::MODE_DO], true);
+    }
+
+    /** act_pgi_date, gudang, dan kirim_kontribusi dari Excel: hanya mode semua */
+    private function doExtras(): bool
+    {
+        return $this->mode === self::MODE_SEMUA;
+    }
+
+    /** cache Schema::hasColumn supaya tidak query information_schema berulang */
+    private function hasCol(string $col): bool
+    {
+        return $this->colExists[$col] ??= Schema::hasColumn(self::TABLE, $col);
+    }
+
+    /**
+     * Kolom generated (mis. selesai_gudang) dihitung otomatis oleh MySQL.
+     * Kalau ikut di-insert/update, MySQL menolak (error 3105), jadi harus dibuang dari payload.
+     */
+    private function generatedCols(): array
+    {
+        if ($this->generatedColsCache !== null) {
+            return $this->generatedColsCache;
+        }
+
+        $cols = ['selesai_gudang']; // jaga-jaga kalau information_schema tidak bisa dibaca
+
+        try {
+            $found = DB::table('information_schema.COLUMNS')
+                ->whereRaw('TABLE_SCHEMA = DATABASE()')
+                ->where('TABLE_NAME', self::TABLE)
+                ->whereRaw("GENERATION_EXPRESSION IS NOT NULL AND GENERATION_EXPRESSION <> ''")
+                ->pluck('COLUMN_NAME')
+                ->all();
+
+            $cols = array_values(array_unique(array_merge($cols, $found)));
+        } catch (\Throwable $e) {
+            logger()->warning('Gagal membaca kolom generated', ['error' => $e->getMessage()]);
+        }
+
+        return $this->generatedColsCache = $cols;
     }
 
     /** huruf kecil, tanda baca dan spasi ganda dibuang, supaya "Ada Swalayan - Bogor" = "ADA SWALAYAN BOGOR" */
@@ -343,13 +440,25 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
                 try {
                     $shipments = array_map('strval', array_keys($this->touchedShipments));
 
-                    $this->processShipmentFields();            // ekpedisi/route/mobil: Excel menang
-                    $this->processGudang();                    // planning / tiba / keluar gudang
+                    if ($this->doKoreksi()) {
+                        $this->processShipmentFields();    // ekpedisi/route/mobil: Excel menang, per kolom
+                        $this->processTujuanFields();      // area/kota/dist_channel: Excel menang, per kolom
+                    }
+
+                    if ($this->doExtras()) {
+                        $this->processGudang();            // planning / tiba / keluar gudang
+                    }
+
                     $this->recalcTarifCapacity($shipments);
-                    $this->recalcBiayaKontribusi();            // kirim_kontribusi per DO + biaya_kirim per tujuan
-                    $this->recalcShipments($shipments);        // cr, hasil_kubik, hasil_tonase, optimal
+
+                    if ($this->doPerDo()) {
+                        $this->recalcBiayaKontribusi();    // kirim_kontribusi per DO + biaya_kirim per tujuan
+                    }
+
+                    $this->recalcShipments($shipments);    // cr, hasil_kubik, hasil_tonase, optimal
                 } catch (\Throwable $e) {
                     logger()->error('UPDATE IMPORT AFTER-IMPORT GAGAL', [
+                        'mode'  => $this->mode,
                         'error' => $e->getMessage(),
                         'line'  => $e->getLine(),
                     ]);
@@ -362,6 +471,10 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
 
     public function collection(Collection $rows)
     {
+        $koreksi = $this->doKoreksi();
+        $perDo   = $this->doPerDo();
+        $extras  = $this->doExtras();
+
         foreach ($rows as $row) {
 
             $noShipment = $this->cleanText($this->pick($row, ['no_shipment', 'nomer_shipment']));
@@ -376,59 +489,75 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
 
             $noShipment = (string) $noShipment;
             $this->touchedShipments[$noShipment] = true;
-            $this->collectGudang($row, $noShipment);
 
-            // biaya 1 mobil (kunci: no_shipment, tujuan tidak diperlukan)
-            $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
-            if ($pool !== null && $pool > 0) {
-                // nilai harus sama kalau shipment muncul di beberapa baris; yang terakhir dipakai
-                if (isset($this->groupBiaya[$noShipment]) && abs($this->groupBiaya[$noShipment] - $pool) > 0.005) {
-                    $this->biayaSkipped[] = "[peringatan] {$noShipment} (nilai kirim_kontribusi berbeda antar baris, dipakai yang terakhir: {$pool})";
+            if ($extras) {
+                $this->collectGudang($row, $noShipment);
+
+                // biaya 1 mobil (kunci: no_shipment, tujuan tidak diperlukan)
+                $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
+                if ($pool !== null && $pool > 0) {
+                    if (isset($this->groupBiaya[$noShipment]) && abs($this->groupBiaya[$noShipment] - $pool) > 0.005) {
+                        $this->biayaSkipped[] = "[peringatan] {$noShipment} (nilai kirim_kontribusi berbeda antar baris, dipakai yang terakhir: {$pool})";
+                    }
+                    $this->groupBiaya[$noShipment] = $pool;
                 }
-                $this->groupBiaya[$noShipment] = $pool;
             }
 
             $tujuan = $this->cleanText($this->pick($row, ['tujuan', 'sold_to_party_name']));
 
             if (empty($tujuan)) {
-                // Tanpa tujuan: baris ini cukup untuk update kirim_kontribusi (kunci: no_shipment).
-                // Baru dihitung dilewati kalau baris juga membawa data per DO yang butuh tujuan.
-                if ($this->hasPerDoData($row)) {
+                // Tanpa tujuan: data DO tidak bisa menentukan barisnya.
+                if ($perDo && $this->hasPerDoData($row)) {
                     $this->generalSkipped++;
                     $this->generalAmbiguous[] = "{$noShipment} (tujuan kosong, data DO dilewati)";
                 }
+                // ekpedisi/route/mobil tetap bisa dikoreksi walau tujuan kosong (kunci: no_shipment)
+                if ($koreksi) {
+                    $this->collectShared($row, $noShipment);
+                }
             } else {
-                $this->shipmentTujuan[$noShipment][strtolower($tujuan)] = true;
-                $this->collectShared($row, $noShipment);
+                if ($perDo) {
+                    $this->shipmentTujuan[$noShipment][strtolower($tujuan)] = true;
+                }
 
-                try {
-                    $this->processGeneral($row, $noShipment, $tujuan);
-                } catch (\Throwable $e) {
-                    $this->generalAmbiguous[] = "{$noShipment} - {$tujuan} (ERROR: " . mb_substr($e->getMessage(), 0, 120) . ')';
-                    logger()->error('UPDATE IMPORT GAGAL PER BARIS', [
-                        'no_shipment' => $noShipment,
-                        'tujuan'      => $tujuan,
-                        'error'       => $e->getMessage(),
-                        'line'        => $e->getLine(),
-                    ]);
+                if ($koreksi) {
+                    $this->collectShared($row, $noShipment);
+                    $this->collectTujuanFields($row, $noShipment, $tujuan);
+                }
+
+                if ($perDo) {
+                    try {
+                        $this->processGeneral($row, $noShipment, $tujuan);
+                    } catch (\Throwable $e) {
+                        $this->generalAmbiguous[] = "{$noShipment} - {$tujuan} (ERROR: " . mb_substr($e->getMessage(), 0, 120) . ')';
+                        logger()->error('UPDATE IMPORT GAGAL PER BARIS', [
+                            'mode'        => $this->mode,
+                            'no_shipment' => $noShipment,
+                            'tujuan'      => $tujuan,
+                            'error'       => $e->getMessage(),
+                            'line'        => $e->getLine(),
+                        ]);
+                    }
                 }
             }
 
-            // ACT PGI DATE (kunci: no_shipment)
-            $pgiDate = $this->convertDate($row['act_pgi_date'] ?? null);
+            // ACT PGI DATE (kunci: no_shipment) - hanya mode semua
+            if ($extras) {
+                $pgiDate = $this->convertDate($row['act_pgi_date'] ?? null);
 
-            if ($pgiDate !== null && !isset($this->pgiProcessed[$noShipment])) {
-                $affected = LogistikPengiriman::where('no_shipment', $noShipment)
-                    ->update(['act_pgi_date' => $pgiDate]);
+                if ($pgiDate !== null && !isset($this->pgiProcessed[$noShipment])) {
+                    $affected = LogistikPengiriman::where('no_shipment', $noShipment)
+                        ->update(['act_pgi_date' => $pgiDate]);
 
-                if ($affected === 0) {
-                    $this->pgiNotFound[] = $noShipment;
-                } else {
-                    $this->pgiUpdated += $affected;
+                    if ($affected === 0) {
+                        $this->pgiNotFound[] = $noShipment;
+                    } else {
+                        $this->pgiUpdated += $affected;
+                    }
+                    $this->pgiProcessed[$noShipment] = true;
+                } elseif ($pgiDate === null) {
+                    $this->pgiSkipped++;
                 }
-                $this->pgiProcessed[$noShipment] = true;
-            } elseif ($pgiDate === null) {
-                $this->pgiSkipped++;
             }
         }
     }
@@ -452,6 +581,17 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
         }
     }
 
+    /** area/kota/dist_channel dari Excel per shipment + tujuan (nilai pertama yang terisi) */
+    private function collectTujuanFields($row, string $sh, string $tujuan): void
+    {
+        foreach (self::OVERWRITE_TUJUAN as $col) {
+            $v = $this->src($row, $col);
+            if ($v !== null) {
+                $this->tujuanShared[$sh][$tujuan][$col] ??= $v;
+            }
+        }
+    }
+
     private function isBlank($v): bool
     {
         return $v === null || trim((string) $v) === '';
@@ -463,28 +603,73 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
         return $this->pick($row, self::PER_DO_HEADERS) !== null;
     }
 
-    // ================= EKSPEDISI / ROUTE / MOBIL: Excel menang, per shipment =================
+    // ================= KOREKSI DATA: Excel menang, PER KOLOM =================
 
+    /**
+     * Update 1 kolom hanya pada baris yang nilainya BEDA (atau masih kosong/NULL).
+     * Kolom yang sama tidak disentuh, dan updated_at hanya berubah kalau memang ada perubahan.
+     * Nama kolom hanya berasal dari konstanta di atas (bukan input user), jadi aman di raw query.
+     */
+    private function updateIfDifferent(array $where, string $col, $new): int
+    {
+        if ($new === null || !$this->hasCol($col)) {
+            return 0;
+        }
+
+        $q = DB::table(self::TABLE);
+        foreach ($where as $k => $v) {
+            $q->where($k, $v);
+        }
+
+        $cmp = self::CASE_SENSITIVE
+            ? "BINARY TRIM(`{$col}`) <> BINARY ?"
+            : "TRIM(`{$col}`) <> ?";
+
+        $q->where(function ($q) use ($col, $cmp, $new) {
+            $q->whereNull($col)->orWhereRaw($cmp, [$new]);
+        });
+
+        $payload = [$col => $new];
+        if ($this->hasUpdatedAt) {
+            $payload['updated_at'] = now();
+        }
+
+        $affected = $q->update($payload);
+
+        if ($affected > 0) {
+            $this->changedCols[$col] = ($this->changedCols[$col] ?? 0) + $affected;
+        }
+
+        return $affected;
+    }
+
+    /** ekpedisi / route / mobil: per shipment, tiap kolom dibandingkan sendiri-sendiri */
     private function processShipmentFields(): void
     {
         foreach ($this->shipmentShared as $sh => $vals) {
-            $vals = array_filter($vals, fn($v) => $v !== null);
-            if (!$vals) continue;
+            foreach ($vals as $col => $v) {
+                $affected = $this->updateIfDifferent(['no_shipment' => (string) $sh], $col, $v);
 
-            $payload = $vals;
-            if ($this->hasUpdatedAt) $payload['updated_at'] = now();
+                // ekpedisi / route / mobil berubah -> kubikasi & tonase diambil ulang dari tarif
+                if ($affected > 0) {
+                    $this->capacityRefresh[(string) $sh] = true;
+                }
+            }
+        }
+    }
 
-            $affected = DB::table(self::TABLE)
-                ->where('no_shipment', (string) $sh)
-                ->where(function ($q) use ($vals) {
-                    foreach ($vals as $col => $v) {
-                        $q->orWhereNull($col)->orWhere($col, '!=', $v);
-                    }
-                })
-                ->update($payload);
-
-            if ($affected > 0) {
-                $this->capacityRefresh[(string) $sh] = true;
+    /** area / kota / dist_channel: per shipment + tujuan, tiap kolom dibandingkan sendiri-sendiri */
+    private function processTujuanFields(): void
+    {
+        foreach ($this->tujuanShared as $sh => $byTujuan) {
+            foreach ($byTujuan as $tujuan => $vals) {
+                foreach ($vals as $col => $v) {
+                    $this->updateIfDifferent(
+                        ['no_shipment' => (string) $sh, 'tujuan' => (string) $tujuan],
+                        $col,
+                        $v
+                    );
+                }
             }
         }
     }
@@ -508,10 +693,12 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
             'total_tonase'       => $this->parseNumber($this->pick($row, ['total_tonase', 'sum_of_tonase3'])),
         ];
 
-        // field milik shipment / tujuan
+        // field milik shipment / tujuan (hanya kolom yang ada di tabel)
         $shared = [];
         foreach (array_merge(self::OVERWRITE_SHIPMENT, self::FILL_IF_EMPTY) as $col) {
-            $shared[$col] = $this->src($row, $col);
+            if ($this->hasCol($col)) {
+                $shared[$col] = $this->src($row, $col);
+            }
         }
 
         $base = DB::table(self::TABLE)
@@ -543,11 +730,17 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
                 }
             }
 
-            // field lain: hanya isi kalau di DB masih kosong (ekpedisi/route/mobil ditangani processShipmentFields)
-            foreach (self::FILL_IF_EMPTY as $col) {
-                $new = $shared[$col] ?? null;
-                if ($new !== null && $this->isBlank($existing->{$col} ?? null)) {
-                    $payload[$col] = $new;
+            // field lain: hanya isi kalau di DB masih kosong.
+            // ekpedisi/route/mobil -> processShipmentFields; area/kota/dist_channel -> processTujuanFields
+            // Mode 'do' tidak menyentuh kolom-kolom ini sama sekali.
+            if ($this->mode !== self::MODE_DO) {
+                foreach (self::FILL_IF_EMPTY as $col) {
+                    if (in_array($col, self::OVERWRITE_TUJUAN, true)) continue;
+
+                    $new = $shared[$col] ?? null;
+                    if ($new !== null && $this->isBlank($existing->{$col} ?? null)) {
+                        $payload[$col] = $new;
+                    }
                 }
             }
 
@@ -572,7 +765,8 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
         if ($sibling) {
             // tujuan sudah ada -> salin data shipment (tanggal, gudang, driver, dst) dari baris saudara,
             // supaya grup shipment + tujuan tetap seragam, lalu timpa field per DO
-            $new = (array) $sibling;
+            // kolom generated (selesai_gudang, dll) dibuang, MySQL yang mengisi sendiri
+            $new = array_diff_key((array) $sibling, array_flip($this->generatedCols()));
             foreach (
                 [
                     'id',
@@ -595,7 +789,10 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
                 unset($new[$k]);
             }
 
-            $new = array_merge($new, array_filter($shared + $perDo, fn($v) => $v !== null));
+            // mode 'do': field shipment/tujuan murni disalin dari baris saudara, tidak ditimpa Excel
+            $sharedForInsert = $this->mode === self::MODE_DO ? [] : $shared;
+
+            $new = array_merge($new, array_filter($sharedForInsert + $perDo, fn($v) => $v !== null));
 
             if ($this->hasCreatedAt) $new['created_at'] = $now;
             if ($this->hasUpdatedAt) $new['updated_at'] = $now;
@@ -609,6 +806,7 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
             );
 
             // isi Excel menang; master hanya mengisi yang kosong
+            // (pastikan 'kota' ada di $fillable model LogistikPengiriman)
             LogistikPengiriman::create($fromExcel + $this->masterAttributes($tujuan));
         }
 
@@ -719,11 +917,7 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
      */
     private function recalcBiayaKontribusi(): void
     {
-        logger()->info('DEBUG BIAYA', [
-    'groupBiaya' => $this->groupBiaya,
-    'touched'    => array_keys($this->touchedShipments),
-]);
-        // A) Excel membawa biaya 1 mobil (kunci: no_shipment)
+        // A) Excel membawa biaya 1 mobil (kunci: no_shipment) - hanya terisi di mode 'semua'
         foreach ($this->groupBiaya as $sh => $pool) {
             $this->distributeBiaya((string) $sh, (float) $pool);
         }
@@ -763,10 +957,8 @@ class UpdateQtyPgiImport implements ToCollection, WithHeadingRow, WithEvents, Wi
             return;
         }
 
-        // Pengaman hanya berlaku kalau Excel membawa kolom tujuan (ikut mengupdate data DO shipment ini):
-        // semua tujuan di DB harus ada di Excel, kalau tidak total_kubik lama (total shipment yang
-        // diulang per baris) ikut terhitung dan pembagiannya salah.
-        // Kalau Excel hanya berisi no_shipment + kirim_kontribusi, total_kubik di DB dipakai apa adanya.
+        // Pengaman hanya berlaku kalau Excel membawa kolom tujuan:
+        // semua tujuan di DB harus ada di Excel, kalau tidak pembagiannya salah.
         $excel = $this->shipmentTujuan[$sh] ?? null;
 
         if ($excel !== null) {

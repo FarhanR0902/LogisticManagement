@@ -109,11 +109,13 @@
         </div>
 
         {{-- ================= EXPORT ================= --}}
-        <a href="#" id="btnExportExcel" class="btn-export">
-            <i class="fa fa-file-excel"></i>
-            Export Excel
-        </a>
-
+       {{-- ================= EXPORT ================= --}}
+<a href="#" id="btnExportExcel" class="btn-export" data-mode="">
+    <i class="fa-solid fa-file-excel"></i> Export Data (cepat)
+</a>
+<a href="#" id="btnExportLaporan" class="btn-export" data-mode="laporan">
+    <i class="fa-solid fa-chart-column"></i> Laporan + Dashboard + Slicer
+</a>
         {{-- ================= ARCHIVE ================= --}}
         <form action="{{ route('spvplanner.archive') }}" method="POST"
               onsubmit="return confirm('Pindahkan semua data ke Storage?')" class="archive-form">
@@ -393,28 +395,36 @@
         // ==========================================
         // EXPORT EXCEL SESUAI FILTER AKTIF
         // ==========================================
-        $('#btnExportExcel').on('click', function (e) {
-            e.preventDefault();
+       // ==========================================
+// EXPORT SESUAI FILTER AKTIF
+// ==========================================
+$('#btnExportExcel, #btnExportLaporan').on('click', function (e) {
+    e.preventDefault();
 
-            let params = new URLSearchParams();
+    var laporan = $(this).data('mode') === 'laporan';
+    var params  = new URLSearchParams();
 
-            let filterArea    = $('#filterArea').val();
-            let filterPlanner = $('#filterPlanner').val();
-            let filterDate    = $('#filterDate').val();
-            let filterMonth   = $('#filterMonth').val();
-            let filterYear    = $('#filterYear').val();
+    function add(k, v) { if (v) params.append(k, v); }
+    add('area',    $('#filterArea').val());
+    add('planner', $('#filterPlanner').val());
+    add('date',    $('#filterDate').val());
+    add('month',   $('#filterMonth').val());
+    add('year',    $('#filterYear').val());
+    add('search',  table.search());
 
-            if (filterArea)    params.append('area', filterArea);
-            if (filterPlanner) params.append('planner', filterPlanner);
-            if (filterDate)    params.append('date', filterDate);
-            if (filterMonth)   params.append('month', filterMonth);
-            if (filterYear)    params.append('year', filterYear);
+    var url = laporan
+        ? "{{ route('spvplanner.pasuruan.export.report') }}"
+        : "{{ route('spvplanner.pasuruan.export.full') }}";
+    var qs = params.toString();
+    window.location.href = url + (qs ? '?' + qs : '');
 
-            let baseUrl  = "{{ route('pasuruan.export') }}";
-            let finalUrl = params.toString() ? (baseUrl + '?' + params.toString()) : baseUrl;
-
-            window.location.href = finalUrl;
-        });
+    if (laporan) {
+        var $b = $(this);
+        alert('Laporan sedang dibuat di server. Download muncul otomatis, mohon tunggu beberapa menit dan jangan klik lagi.');
+        $b.css({ pointerEvents: 'none', opacity: .6 });
+        setTimeout(function () { $b.css({ pointerEvents: '', opacity: '' }); }, 120000);
+    }
+});
     });
     </script>
 

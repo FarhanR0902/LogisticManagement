@@ -727,6 +727,26 @@ font-size: 16px;
     padding: 14px 20px !important;
     box-shadow: 0 4px 20px rgba(0,0,0,.12);
 }
+/* ===== MULTI SELECT DROPDOWN (area) ===== */
+.ms-dd{position:relative;width:220px;flex:0 0 220px}
+.filter-box .ms-dd-btn{width:100%;height:46px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;color:#1e293b;border:1px solid #cbd5e1;border-radius:10px;padding:0 16px;font-size:16px;font-weight:400;cursor:pointer}
+.filter-box .ms-dd-btn:hover{background:#fff;border-color:#3b82f6}
+.ms-dd-btn .ms-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-dd.has-value .ms-dd-btn{border-color:#3b82f6;background:#eff6ff}
+.ms-dd.has-value .ms-label{font-weight:600;color:#1e40af}
+.ms-dd-panel{position:absolute;top:50px;left:0;z-index:9999;width:280px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 25px rgba(0,0,0,.2);padding:10px}
+.filter-box .ms-dd-panel .ms-search{width:100%;box-sizing:border-box;min-width:0;padding:9px 12px;font-size:15px;margin-bottom:4px}
+.ms-dd-actions{display:flex;justify-content:space-between;font-size:14px;margin:6px 2px}
+.filter-box .ms-dd-actions a{background:none;padding:0;border-radius:0;font-size:14px;color:#2563eb;font-weight:600;text-decoration:none}
+.filter-box .ms-dd-actions a:hover{background:none;text-decoration:underline}
+.ms-dd-list{max-height:260px;overflow-y:auto}
+.ms-dd-item{display:flex;align-items:center;gap:8px;padding:6px;margin:0;font-size:15px;cursor:pointer}
+.ms-dd-item:hover{background:#f1f5f9;border-radius:6px}
+.filter-box .ms-dd-item input{width:auto;min-width:0;margin:0;padding:0}
+.ms-empty{padding:8px;font-size:14px;color:#94a3b8;display:none}
+.tgl-lbl{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:#475569}
+.tgl-lbl input{min-width:170px}
+@media(max-width:768px){.ms-dd{width:100%;flex:1 1 100%}.ms-dd-panel{width:100%}}
         </style>
 
 </head>
@@ -760,10 +780,11 @@ font-size: 16px;
         </button>
     </form>
 </div>
-
-      <a href="{{ route('pasuruan.export.full', array_filter($activeFilters)) }}"
-   class="btn btn-success">
-    <i class="fa-solid fa-file-excel"></i> Export Full
+<a href="#" id="btnExportExcel" class="btn-export" data-mode="">
+    <i class="fa-solid fa-file-excel"></i> Export Data (cepat)
+</a>
+<a href="#" id="btnExportLaporan" class="btn-export" data-mode="laporan">
+    <i class="fa-solid fa-chart-column"></i> Laporan + Dashboard + Slicer
 </a>
         <!-- ================= ARCHIVE / HAPUS SESUAI FILTER ================= -->
         <div class="action-bar">
@@ -777,14 +798,10 @@ font-size: 16px;
         </div>
 <form id="archiveFilteredForm" action="{{ route('pasuruan.archiveFiltered') }}" method="POST" style="display:none;">
     @csrf
-    <input type="hidden" name="planner" id="archivePlanner">
-    <input type="hidden" name="area" id="archiveArea">
-    <input type="hidden" name="date" id="archiveDate">
-    <input type="hidden" name="month" id="archiveMonth">
-    <input type="hidden" name="year" id="archiveYear">
-    <input type="hidden" name="search" id="archiveSearch">
-    <input type="hidden" name="dist_channel" id="archiveDist">   <!-- BARU -->
-    <input type="hidden" name="pulau" id="archivePulau">         
+</form>
+<form id="deleteFilteredForm" action="{{ route('pasuruan.deleteFiltered') }}" method="POST" style="display:none;">
+    @csrf
+    @method('DELETE')
 </form>
 
 <form id="deleteFilteredForm" action="{{ route('pasuruan.deleteFiltered') }}" method="POST" style="display:none;">
@@ -800,46 +817,74 @@ font-size: 16px;
     <input type="hidden" name="pulau" id="deletePulau">    
 </form>
         <div class="filter-box">
-            <form id="filterForm">
+    <form id="filterForm" onsubmit="return false;">
 
-                <select id="filterPlanner" name="planner">
-                    <option value="">Semua Planner</option>
-                    @foreach($planners as $p)
-                        <option value="{{ $p }}">{{ $p }}</option>
-                    @endforeach
-                </select>
+        <select id="filterPlanner" name="planner">
+            <option value="">Semua Planner</option>
+            @foreach($planners as $p)
+                <option value="{{ $p }}">{{ $p }}</option>
+            @endforeach
+        </select>
 
-                <select id="filterArea" name="area">
-                    <option value="">Semua Area</option>
+        <!-- AREA MULTI SELECT -->
+        <div class="ms-dd" id="filterArea" data-default="Semua Area">
+            <button type="button" class="ms-dd-btn">
+                <span class="ms-label">Semua Area</span> <span>▾</span>
+            </button>
+            <div class="ms-dd-panel" style="display:none">
+                <input type="text" class="ms-search" placeholder="Cari area...">
+                <div class="ms-dd-actions">
+                    <a href="#" class="ms-all">Pilih semua</a>
+                    <a href="#" class="ms-clear">Hapus</a>
+                </div>
+                <div class="ms-dd-list">
                     @foreach($areas as $a)
-                        <option value="{{ $a }}">{{ $a }}</option>
+                        <label class="ms-dd-item">
+                            <input type="checkbox" class="ms-chk" value="{{ $a }}"> {{ $a }}
+                        </label>
                     @endforeach
-                </select>
-
-                <input type="date" id="filterDate">
-
-                <select id="filterMonth" name="month">
-                    <option value="">Semua Bulan</option>
-                    @for($i=1;$i<=12;$i++)
-                        <option value="{{ $i }}">{{ $i }}</option>
-                    @endfor
-                </select>
-
-                <select id="filterYear" name="year">
-                    <option value="">Semua Tahun</option>
-                    @php
-                        $startYear = 2023;
-                        $endYear = date('Y') + 1;
-                    @endphp
-                    @for($i = $startYear; $i <= $endYear; $i++)
-                        <option value="{{ $i }}">{{ $i }}</option>
-                    @endfor
-                </select>
-
-                <a href="#" id="btnResetFilter">Reset</a>
-
-            </form>
+                    <div class="ms-empty">Tidak ditemukan</div>
+                </div>
+            </div>
         </div>
+
+      <select id="filterTglBasis">
+    <option value="periode_shipment_pasuruan">Periode Shipment</option>
+    <option value="tanggal_terima_po_pasuruan">Tanggal Naik Logistik</option>
+    <option value="rencana_kirim_pasuruan">Rencana Kirim</option>
+</select>
+
+<select id="filterPeriode" class="basis-periode">
+    <option value="">Semua Periode</option>
+    @foreach($periodeList as $pr)
+        <option value="{{ $pr }}">{{ $pr }}</option>
+    @endforeach
+</select>
+<label class="tgl-lbl">
+    <span id="lblDari">Tgl Shipment Dari</span>
+    <input type="date" id="filterDateFrom">
+</label>
+<label class="tgl-lbl">
+    <span id="lblSampai">Sampai</span>
+    <input type="date" id="filterDateTo">
+</label>
+        <select id="filterMonth" name="month">
+            <option value="">Semua Bulan</option>
+            @for($i=1;$i<=12;$i++)
+                <option value="{{ $i }}">{{ $i }}</option>
+            @endfor
+        </select>
+
+        <select id="filterYear" name="year">
+            <option value="">Semua Tahun</option>
+            @for($i = 2023; $i <= date('Y') + 1; $i++)
+                <option value="{{ $i }}">{{ $i }}</option>
+            @endfor
+        </select>
+
+        <a href="#" id="btnResetFilter">Reset</a>
+    </form>
+</div>
 
         <div class="card">
             <table id="tableLogistik" class="display nowrap" style="width:100%">
@@ -927,23 +972,101 @@ font-size: 16px;
     </div>
 
     <script>
-    $(document).ready(function() {
-$.ajaxSetup({
-    headers: {
-        'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-    }
-});
-const initial = @json($activeFilters);
+   $(document).ready(function () {
 
-if (/^\d{4}-\d{2}$/.test(initial.month || '')) {
-    initial.year  = initial.year || initial.month.substring(0, 4);
-    initial.month = String(parseInt(initial.month.substring(5, 7), 10));
+    $.ajaxSetup({
+        headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') }
+    });
+
+    const initial = @json($activeFilters);
+
+    if (/^\d{4}-\d{2}$/.test(initial.month || '')) {
+        initial.year  = initial.year || initial.month.substring(0, 4);
+        initial.month = String(parseInt(initial.month.substring(5, 7), 10));
+    }
+
+    // ===== AREA MULTI-SELECT =====
+    function getAreas() {
+        return $('#filterArea .ms-chk:checked').map(function () { return this.value; }).get();
+    }
+
+    function updateLabel(dd) {
+        var vals = getAreas(), label = dd.attr('data-default');
+        if (vals.length === 1 || vals.length === 2) label = vals.join(', ');
+        else if (vals.length > 2) label = vals.length + ' dipilih';
+        dd.find('.ms-label').text(label);
+        dd.toggleClass('has-value', vals.length > 0);
+    }
+function toggleBasis() {
+    var basis = $('#filterTglBasis').val();
+    var isPeriode = basis === 'periode_shipment_pasuruan';
+    $('.basis-periode').toggle(isPeriode);          // dropdown periode hanya untuk basis periode
+    $('#lblDari').text(isPeriode ? 'Tgl Shipment Dari'
+                                 : $('#filterTglBasis option:selected').text() + ' Dari');
 }
 
-$('#filterArea').val(initial.area || '');
-$('#filterDate').val(initial.date || '');
-$('#filterMonth').val(initial.month || '');
-$('#filterYear').val(initial.year || '');
+    var reloadTimer;
+    function reloadDebounced() {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(function () {
+            table.ajax.reload();
+            updateFilterInfoBadge();
+        }, 400);
+    }
+
+    (function initAreaDropdown() {
+        var dd = $('#filterArea'), panel = dd.find('.ms-dd-panel'),
+            search = dd.find('.ms-search'), empty = dd.find('.ms-empty');
+
+        dd.find('.ms-dd-btn').on('click', function (e) {
+            e.stopPropagation();
+            var willOpen = panel.is(':hidden');
+            panel.toggle(willOpen);
+            if (willOpen) search.trigger('focus');
+        });
+        panel.on('click', function (e) { e.stopPropagation(); });
+        $(document).on('click', function () { panel.hide(); });
+
+        search.on('input', function () {
+            var q = this.value.toLowerCase().trim(), shown = 0;
+            dd.find('.ms-dd-item').each(function () {
+                var ok = $(this).text().toLowerCase().indexOf(q) !== -1;
+                $(this).toggle(ok);
+                if (ok) shown++;
+            });
+            empty.toggle(shown === 0);
+        });
+
+        dd.find('.ms-chk').on('change', function () { updateLabel(dd); reloadDebounced(); });
+
+        dd.find('.ms-all').on('click', function (e) {
+            e.preventDefault();
+            dd.find('.ms-dd-item:visible .ms-chk').prop('checked', true);
+            updateLabel(dd); reloadDebounced();
+        });
+        dd.find('.ms-clear').on('click', function (e) {
+            e.preventDefault();
+            dd.find('.ms-chk').prop('checked', false);
+            updateLabel(dd); reloadDebounced();
+        });
+    })();
+
+    // ===== NILAI AWAL (dari link dashboard / query string) =====
+    const initAreas = [].concat(initial.area || []).filter(Boolean);
+    $('#filterArea .ms-chk').each(function () { this.checked = initAreas.includes(this.value); });
+    updateLabel($('#filterArea'));
+
+    $('#filterTglBasis').val(initial.tgl_basis || 'periode_shipment_pasuruan');
+    if (!$('#filterTglBasis').val()) $('#filterTglBasis').val('periode_shipment_pasuruan');
+$('#filterTglBasis').val(initial.tgl_basis || 'periode_shipment_pasuruan');
+if (!$('#filterTglBasis').val()) $('#filterTglBasis').val('periode_shipment_pasuruan');
+toggleBasis();
+    $('#filterPeriode').val([].concat(initial.periode || [])[0]
+     || '');
+    $('#filterDateFrom').val(initial.date_from || initial.date || '');
+    $('#filterDateTo').val(initial.date_to || initial.date || '');
+    $('#filterMonth').val(initial.month || '');
+    $('#filterYear').val(initial.year || '');
         let table = $('#tableLogistik').DataTable({
             processing: true,
             serverSide: true,
@@ -956,15 +1079,18 @@ $('#filterYear').val(initial.year || '');
             ajax: {
                 url: "{{ route('pasuruan.dataLogistikAjax') }}",
                 type: 'POST',
-                data: function(d) {
-                    d.planner = $('#filterPlanner').val();
-                    d.area    = $('#filterArea').val();
-                    d.date    = $('#filterDate').val();
-                    d.month   = $('#filterMonth').val();
-                    d.year    = $('#filterYear').val();
-                     d.dist_channel = initial.dist_channel || '';   // BARU
-    d.pulau        = initial.pulau || '';   
-                }
+              data: function (d) {
+                 d.planner      = $('#filterPlanner').val();
+    d.area         = getAreas();                       // dikirim sebagai area[]
+    d.tgl_basis    = $('#filterTglBasis').val();
+    d.periode      = $('#filterPeriode').val();
+    d.date_from    = $('#filterDateFrom').val();
+    d.date_to      = $('#filterDateTo').val();
+    d.month        = $('#filterMonth').val();
+    d.year         = $('#filterYear').val();
+    d.dist_channel = initial.dist_channel || '';
+    d.pulau        = initial.pulau || '';
+}
             },
 
             // Urutan kolom di bawah ini HARUS SAMA PERSIS dengan urutan <th> di atas,
@@ -1131,135 +1257,157 @@ $('#tableLogistik tbody').on('click', '.btn-tujuan', function (e) {
 
         // ==========================================
              // ==========================================
-        // HELPER: filter aktif
-        // ==========================================
-   function getActiveFilters() {
-    return {
-        planner: $('#filterPlanner').val() || '',
-        area:    $('#filterArea').val()    || '',
-        date:    $('#filterDate').val()    || '',
-        month:   $('#filterMonth').val()   || '',
-        year:    $('#filterYear').val()    || '',
-        dist_channel: initial.dist_channel || '',
-        pulau:        initial.pulau || '',
-        search:  table.search() || ''
-    };
+        // ===== HELPER FILTER AKTIF =====
+    function getActiveFilters() {
+        return {
+            area:         getAreas(),
+            periode:      $('#filterPeriode').val() || '',
+            date_from:    $('#filterDateFrom').val() || '',
+            planner: $('#filterPlanner').val() || '',
+            date_to:      $('#filterDateTo').val() || '',
+            month:        $('#filterMonth').val() || '',
+            year:         $('#filterYear').val() || '',
+            dist_channel: initial.dist_channel || '',
+            pulau:        initial.pulau || '',
+            search:       table.search() || ''
+        };
+    }
+
+    function hasActiveFilter(f) {
+        return !!(f.area.length || f.periode || f.date_from || f.date_to || f.month || f.planner ||
+                  f.year || f.dist_channel || f.pulau || f.search);
+    }
+
+ function describeFilter(f) {
+    var p = [];
+    if (f.area.length) p.push('Area: ' + f.area.join(', '));
+    if (f.periode)     p.push('Periode: ' + f.periode);
+    if (f.planner)     p.push('Planner: ' + f.planner);
+    if (f.date_from || f.date_to) {
+        var b = $('#filterTglBasis').val() === 'periode_shipment_pasuruan'
+            ? 'Tgl Shipment'
+            : $('#filterTglBasis option:selected').text();
+        p.push(b + ': ' + (f.date_from || '…') + ' s/d ' + (f.date_to || '…'));
+    }
+    if (f.month)        p.push('Bulan: ' + f.month);
+    if (f.year)         p.push('Tahun: ' + f.year);
+    if (f.dist_channel) p.push('Dist. channel: ' + f.dist_channel);
+    if (f.pulau)        p.push('Pulau: ' + f.pulau);
+    if (f.search)       p.push('Pencarian: "' + f.search + '"');
+    return p.length ? p.join(', ') : 'Tanpa filter (SEMUA DATA)';
 }
 
-      function hasActiveFilter(f) {
-    return !!(f.planner || f.area || f.date || f.month || f.year || f.dist_channel || f.pulau || f.search);
-}
+    function updateFilterInfoBadge() {
+        var f = getActiveFilters();
+        $('#filterInfoBadge').text(
+            hasActiveFilter(f)
+                ? 'Filter aktif -> ' + describeFilter(f)
+                : 'Tanpa filter aktif (akan berlaku ke SEMUA data)'
+        );
+    }
 
-        function describeFilter(f) {
-            let parts = [];
-            if (f.planner) parts.push('Planner: ' + f.planner);
-            if (f.area)    parts.push('Area: ' + f.area);
-            if (f.date)    parts.push('Tanggal: ' + f.date);
-            if (f.month)   parts.push('Bulan: ' + f.month);
-            if (f.dist_channel) parts.push('Dist. channel: ' + f.dist_channel);
-if (f.pulau)        parts.push('Pulau: ' + f.pulau);
-            if (f.year)    parts.push('Tahun: ' + f.year);
-            if (f.search)  parts.push('Pencarian: "' + f.search + '"');
-            return parts.length ? parts.join(', ') : 'Tanpa filter (SEMUA DATA)';
-        }
+    // parameter filter yang sama untuk export, archive, dan hapus
+    function buildParams() {
+        var p = [];
+        getAreas().forEach(function (a) { p.push(['area[]', a]); });
+        function add(k, v) { if (v) p.push([k, v]); }
+        add('tgl_basis',    $('#filterTglBasis').val());
+        add('periode[]',    $('#filterPeriode').val());
+        add('planner', $('#filterPlanner').val());
+        add('date_from',    $('#filterDateFrom').val());
+        add('date_to',      $('#filterDateTo').val());
+        add('month',        $('#filterMonth').val());
+        add('year',         $('#filterYear').val());
+        add('search',       table.search());
+        add('dist_channel', initial.dist_channel);
+        add('pulau',        initial.pulau);
+        return p;
+    }
 
-        function updateFilterInfoBadge() {
-            let f = getActiveFilters();
-            $('#filterInfoBadge').text(
-                hasActiveFilter(f)
-                    ? 'Filter aktif -> ' + describeFilter(f)
-                    : 'Tanpa filter aktif (akan berlaku ke SEMUA data)'
-            );
-        }
-
-        $('#filterArea, #filterPlanner, #filterDate, #filterMonth, #filterYear').on('change', function () {
-            table.ajax.reload();
-            updateFilterInfoBadge();
+    function submitFilterForm(sel) {
+        var $f = $(sel);
+        $f.find('input.dyn').remove();
+        buildParams().forEach(function (kv) {
+            $f.append($('<input type="hidden" class="dyn">').attr('name', kv[0]).val(kv[1]));
         });
+        $f.trigger('submit');
+    }
 
-        table.on('search.dt', updateFilterInfoBadge);
+   // ===== EVENT FILTER =====
+$('#filterTglBasis').on('change', function () {
+    $('#filterDateFrom, #filterDateTo').val('');
+    if ($(this).val() !== 'periode_shipment_pasuruan') {
+        $('#filterPeriode').val('');
+    }
+    toggleBasis();
+    table.ajax.reload();
+    updateFilterInfoBadge();
+});
 
-        $('#btnResetFilter').on('click', function (e) {
-            e.preventDefault();
-            
-            $('#filterForm')[0].reset();
-             initial.dist_channel = '';   // BARU
-    initial.pulau = '';     
-            table.search('');
-            table.ajax.reload();
-            updateFilterInfoBadge();
-        });
-
+$('#filterPlanner, #filterPeriode, #filterDateFrom, #filterDateTo, #filterMonth, #filterYear')
+    .on('change', function () {
+        table.ajax.reload();
         updateFilterInfoBadge();
-
-        // ARCHIVE SESUAI FILTER
-        $('#btnArchiveFiltered').on('click', function () {
-            let f = getActiveFilters();
-            let msg = hasActiveFilter(f)
-                ? 'Arsipkan data dengan filter berikut ke Storage?\n\n' + describeFilter(f)
-                : 'Tidak ada filter aktif. Ini akan mengarsipkan SEMUA data ke Storage. Lanjutkan?';
-            if (!confirm(msg)) return;
-
-            $('#archivePlanner').val(f.planner);
-            $('#archiveArea').val(f.area);
-            $('#archiveDate').val(f.date);
-            $('#archiveMonth').val(f.month);
-            $('#archiveYear').val(f.year);
-            $('#archiveSearch').val(f.search);
-            $('#deleteDist').val(f.dist_channel);
-$('#deletePulau').val(f.pulau);
-            $('#archiveFilteredForm').trigger('submit');
-        });
-
-        // HAPUS SESUAI FILTER (permanen)
-        $('#btnDeleteFiltered').on('click', function () {
-            let f = getActiveFilters();
-
-            if (!hasActiveFilter(f)) {
-                if (!confirm('Tidak ada filter aktif. Ini akan MENGHAPUS PERMANEN SEMUA data. Lanjutkan?')) return;
-                if (!confirm('Konfirmasi sekali lagi: HAPUS SEMUA DATA tanpa filter secara permanen?')) return;
-            } else {
-                if (!confirm('HAPUS PERMANEN data dengan filter berikut?\n\n' + describeFilter(f) + '\n\nData tidak dapat dikembalikan!')) return;
-            }
-
-            $('#deletePlanner').val(f.planner);
-            $('#deleteArea').val(f.area);
-            $('#deleteDate').val(f.date);
-            $('#deleteMonth').val(f.month);
-            $('#deleteYear').val(f.year);
-            $('#deleteSearch').val(f.search);
-            $('#deleteFilteredForm').trigger('submit');
-        });
-    });   // <- penutup $(document).ready
-// ==========================================
-    // ==========================================
-    // EXPORT EXCEL SESUAI FILTER AKTIF
-    // ==========================================
-    $('#btnExportExcel').on('click', function(e) {
-        e.preventDefault();
-
-        let params = new URLSearchParams();
-
-        let filterArea    = $('#filterArea').val();
-        let filterPlanner = $('#filterPlanner').val();
-        let filterDate    = $('#filterDate').val();
-        let filterMonth   = $('#filterMonth').val();
-        let filterYear    = $('#filterYear').val();
-
-        if (filterArea)    params.append('area', filterArea);
-        if (filterPlanner) params.append('planner', filterPlanner);
-        if (filterDate)    params.append('date', filterDate);
-        if (filterMonth)   params.append('month', filterMonth);
-        if (filterYear)    params.append('year', filterYear);
-        if (initial.dist_channel) params.append('dist_channel', initial.dist_channel);
-if (initial.pulau)        params.append('pulau', initial.pulau);
-
-        let baseUrl = "{{ route('pasuruan.export') }}";
-        let finalUrl = params.toString() ? (baseUrl + '?' + params.toString()) : baseUrl;
-
-        window.location.href = finalUrl;
     });
-    </script>
+
+    table.on('search.dt', updateFilterInfoBadge);
+
+    $('#btnResetFilter').on('click', function (e) {
+        e.preventDefault();
+        $('#filterForm')[0].reset();
+       
+toggleBasis();
+        $('#filterArea .ms-search').val('').trigger('input');
+        updateLabel($('#filterArea'));
+        initial.dist_channel = '';
+        initial.pulau = '';
+        table.search('');
+        table.ajax.reload();
+        updateFilterInfoBadge();
+    });
+
+    updateFilterInfoBadge();
+
+    // ===== ARCHIVE SESUAI FILTER =====
+    $('#btnArchiveFiltered').on('click', function () {
+        var f = getActiveFilters();
+        var msg = hasActiveFilter(f)
+            ? 'Arsipkan data dengan filter berikut ke Storage?\n\n' + describeFilter(f)
+            : 'Tidak ada filter aktif. Ini akan mengarsipkan SEMUA data ke Storage. Lanjutkan?';
+        if (!confirm(msg)) return;
+        submitFilterForm('#archiveFilteredForm');
+    });
+
+    // ===== HAPUS SESUAI FILTER (permanen) =====
+    $('#btnDeleteFiltered').on('click', function () {
+        var f = getActiveFilters();
+        if (!hasActiveFilter(f)) {
+            if (!confirm('Tidak ada filter aktif. Ini akan MENGHAPUS PERMANEN SEMUA data. Lanjutkan?')) return;
+            if (!confirm('Konfirmasi sekali lagi: HAPUS SEMUA DATA tanpa filter secara permanen?')) return;
+        } else if (!confirm('HAPUS PERMANEN data dengan filter berikut?\n\n' + describeFilter(f) + '\n\nData tidak dapat dikembalikan!')) {
+            return;
+        }
+        submitFilterForm('#deleteFilteredForm');
+    });
+
+    // ===== EXPORT SESUAI FILTER AKTIF =====
+    $('#btnExportExcel, #btnExportLaporan').on('click', function (e) {
+        e.preventDefault();
+        var laporan = $(this).data('mode') === 'laporan';
+        var qs  = new URLSearchParams(buildParams()).toString();
+        var url = laporan ? "{{ route('pasuruan.export.report') }}" : "{{ route('pasuruan.export.full') }}";
+        window.location.href = url + (qs ? '?' + qs : '');
+
+        if (laporan) {
+            var $b = $(this);
+            alert('Laporan sedang dibuat di server. Download muncul otomatis, mohon tunggu beberapa menit dan jangan klik lagi.');
+            $b.css({ pointerEvents: 'none', opacity: .6 });
+            setTimeout(function () { $b.css({ pointerEvents: '', opacity: '' }); }, 120000);
+        }
+    });
+
+});   // <- penutup $(document).ready
+</script>
 
 </body>
 
