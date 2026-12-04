@@ -2,6 +2,7 @@
 
 namespace App\Imports;
 
+use App\Http\Controllers\Manager\ManagerController;
 use App\Models\LogistikPengirimanPasuruan;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -16,36 +17,28 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
 /**
  * Import data pengiriman Pasuruan.
  *
- * KUNCI UPSERT (1 baris = 1 DO):
+ * KUNCI BARIS (1 baris = 1 DO):
  *   no_shipment_pasuruan + tujuan_pasuruan + sales_document_pasuruan
  *   (kalau sales_document kosong, dipakai no_delivery, lalu no_do)
  *
  * KALAU SEMUA ID DO KOSONG:
  *   baris ke-N di file (untuk shipment + tujuan yang sama) dicocokkan dengan
- *   baris ke-N di DB (urut id) yang sales_document-nya kosong. Jadi 3 baris
- *   MATARAM tanpa DO tetap jadi 3 baris, tidak saling menimpa.
+ *   baris ke-N di DB (urut id) yang sales_document-nya kosong.
  *
- * NAMA EKSPEDISI:
- *   nama dari Excel disamakan dengan nama di master (tarif_pengiriman) kalau
- *   maksudnya sama (beda awalan PT/CV, titik, spasi, huruf besar-kecil, atau
- *   salah ketik kecil). Kalau tidak yakin, nama dari Excel dipakai apa adanya.
+ * IMPORT ULANG (tidak dobel, tidak menghapus input manual):
+ *   - baris belum ada            -> di-insert
+ *   - baris sudah ada, sama      -> dilewati ("tidak berubah")
+ *   - kolom di ALWAYS_OVERWRITE  -> diganti kalau nilai Excel beda dengan DB
+ *   - kolom lain                 -> hanya diisi kalau di DB masih kosong
+ *   - sel kosong di Excel tidak pernah menghapus data lama
  *
  * BIAYA KIRIM:
- *   kirim_kontribusi di Excel = biaya 1 mobil per no_shipment (diulang di banyak
- *   baris tidak masalah, dihitung 1x dari baris pertama yang terisi). Dibagi ke
- *   tiap DO sesuai total_kubik. biaya_kirim per baris = kirim_kontribusi baris itu
- *   (controller menjumlahkannya per shipment + tujuan). Dihitung di recalcShipments().
- *   Tabel tarif_pengiriman dipakai hanya untuk kubikasi dan tonase.
+ *   kirim_kontribusi di Excel = biaya 1 mobil per no_shipment (dihitung 1x dari
+ *   baris pertama yang terisi), dibagi ke tiap DO sesuai total_kubik.
+ *   Dihitung di recalcShipments() hanya untuk shipment yang berubah.
  *
  * PERIODE:
  *   tanggal_shipment_pasuruan (date) dan periode_shipment_pasuruan (teks "MM-YYYY").
- *
- * Aturan hitung (di AfterImport, bukan per baris):
- *  - kirim_kontribusi  : pool 1 mobil x total_kubik DO / SUM total_kubik shipment
- *  - CR                : per baris sesuai kontribusi nilai_muatan dalam satu no_shipment
- *  - hasil_kubik/tonase: SUM(total per shipment + tujuan) / kapasitas * 100
- *  - pengiriman_optimal: per shipment, OPTIMAL jika salah satu hasil >= 85
- *  - optimal customer  : per shipment + tujuan, OPTIMAL jika salah satu >= 85
  */
 class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalculatedFormulas, WithEvents
 {
@@ -53,51 +46,107 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
     private const TARIF_TABLE = 'tarif_pengiriman';
     private const BATCH_ROWS  = 500;
 
-    private const ROUTE_ALIASES = [
-        'jabodetabek' => 'Sentul-Jabodetabek',
-    ];
+    // regex angka polos untuk kolom varchar (tanpa tanda tanya / backslash supaya aman di PDO)
+    private const NUM_RE = '^[-]{0,1}[0-9]+([.][0-9]+){0,1}$';
 
-    // alias manual nama ekspedisi (kunci = hasil ekspedisiKey(), nilai = nama di master)
-    private const EKSPEDISI_ALIASES = [
-        // 'primatranslogistic' => 'Prima Trans Logistik',
-    ];
+    // nilai error Excel yang dianggap kosong
+    private const ERR_VALUES = ['#VALUE!', '#N/A', '#REF!', '#DIV/0!', '#NAME?', '#NUM!', '#NULL!'];
 
     // alias header Excel -> nama kolom standar (selain aturan otomatis "+_pasuruan")
     private const HEADER_ALIASES = [
-        'ekpedisi_pasuruan'            => 'ekspedisi_pasuruan',
-        'total_do_qty_car_pasuruan'    => 'total_do_pasuruan',
-        'total_kubikasi_pasuruan'      => 'total_kubik_pasuruan',
-        'nilai_muatan_rp_pasuruan'     => 'nilai_muatan_pasuruan',
-        'via_pasuruan'                 => 'via_kirim_pasuruan',
+        'ekpedisi_pasuruan'         => 'ekspedisi_pasuruan',
+        'total_do_qty_car_pasuruan' => 'total_do_pasuruan',
+        'total_kubikasi_pasuruan'   => 'total_kubik_pasuruan',
+        'nilai_muatan_rp_pasuruan'  => 'nilai_muatan_pasuruan',
+        'via_pasuruan'              => 'via_kirim_pasuruan',
     ];
 
-    private static $customerMap     = null;
-    private static $tarifByRoute    = null;
-    private static $ekspedisiMaster = null;   // daftar nama ekspedisi di master tarif
+    private const SKIP_COLUMNS = ['id', 'created_at', 'updated_at'];
 
-    // cache: nama ekspedisi dari Excel -> nama di master
-    private array $ekspedisiCanon = [];
+    // kolom hasil hitung ulang, tidak boleh diisi mentah dari Excel
+    private const RECALC_COLUMNS = [
+        'kirim_kontribusi_pasuruan',
+        'biaya_kirim_pasuruan',
+        'cr_pasuruan',
+        'hasil_kubik_pasuruan',
+        'hasil_tonase_pasuruan',
+        'pengiriman_optimal_pasuruan',
+        'pengiriman_optimal_customer_pasuruan',
+        'pic_monitoring_pasuruan', 
+    ];
 
-    // forward-fill state (merged cell di Excel): hanya route/mobil/ekspedisi
-    private $lastNoShipment = null;
-    private $lastRoute      = null;
-    private $lastMobil      = null;
-    private $lastEkpedisi   = null;
+    // kolom angka bertipe varchar: hanya diisi lewat jalur angka (bukan teks mentah)
+    private const NUMERIC_TEXT_COLUMNS = [
+        'kubikasi_pasuruan',
+        'tonase_pasuruan',
+        'total_kubik_pasuruan',
+        'total_tonase_pasuruan',
+    ];
 
+    // kolom yang ditimpa kalau nilai di Excel beda dengan DB; sisanya hanya diisi kalau DB kosong
+    private const ALWAYS_OVERWRITE = [
+        'no_shipment_pasuruan', 'tujuan_pasuruan', 'sales_document_pasuruan',
+        'no_do_pasuruan', 'no_delivery_pasuruan', 'customer_reference_pasuruan',
+        'contract_end_date_pasuruan',
+        'ekspedisi_pasuruan', 'route_pasuruan', 'mobil_pasuruan',
+        'kubikasi_pasuruan', 'tonase_pasuruan',
+        'total_kubik_pasuruan', 'total_tonase_pasuruan',
+        'nilai_muatan_pasuruan', 'total_do_pasuruan',
+        'area_pasuruan', 'kota_pasuruan', 'pulau_pasuruan',
+        'dist_channel_pasuruan', 'kategori_ekspedisi_pasuruan',
+        'tanggal_shipment_pasuruan', 'periode_shipment_pasuruan', 'pic_monitoring_pasuruan',    
+    ];
+
+    // area => transport_lead_time (hari). Dipakai kalau lead time di Excel kosong / 0.
+    private const AREA_LEAD_TIME_PASURUAN = [
+        'KALIMANTAN_TIMUR'    => 8,
+        'PROV._MALUKU_UTARA'  => 21,
+        'KALIMANTAN_SELATAN'  => 8,
+        'KALIMANTAN_TENGAH'   => 8,
+        'SULAWESI_TENGAH'     => 14,
+        'SULAWESI_SELATAN'    => 14,
+        'KALIMANTAN_UTARA'    => 8,
+        'GORONTALO'           => 14,
+        'SULAWESI_TENGGARA'   => 14,
+        'PROV._MALUKU'        => 21,
+        'PROV._PAPUA'         => 21,
+        'NUSA_TENGGARA_TIMUR' => 8,
+        'PAPUA_SELATAN'       => 21,
+        'SULAWESI_BARAT'      => 14,
+        'PAPUA_BARAT_DAYA'    => 21,
+        'PAPUA_TENGAH'        => 21,
+        'PAPUA_BARAT'         => 21,
+        'JAWA_TIMUR'          => 1,
+        'JAWA_TENGAH'         => 2,
+        'JABODEBEK'           => 2,
+        'PROV._BALI'          => 2,
+        'YOGYAKARTA'          => 2,
+        'NUSA_TENGGARA_BARAT' => 3,
+        'JAWA_BARAT'          => 2,
+        'SULAWESI_UTARA'      => 14,
+    ];
+
+    private static $customerMap  = null;
+    private static $tarifByRoute = null;
+    private static $dbColumns    = null;   // [kolom => tipe: date|int|decimal|string]
+private static $tujuanAll    = null;   // semua tujuan di tujuanfillterr, tanpa filter Div
     // ===== hasil proses =====
-    private int $inserted = 0;
-    private int $updated  = 0;
-    private int $skipped  = 0;
-    private int $failed   = 0;
-    private array $failedList = [];
-    private array $noLeadTime = [];
+    private int $inserted  = 0;
+    private int $updated   = 0;
+    private int $unchanged = 0;
+    private int $skipped   = 0;
+    private int $failed    = 0;
+    private array $failedList      = [];
+    private array $skippedRows     = [];
+    private array $noLeadTime      = [];
     private array $unmatchedTujuan = [];
+    private array $ignoredHeaders  = [];
 
-    // no_shipment yang ada di file ini -> dipakai buat recalc di AfterImport
+    // no_shipment yang benar-benar ditambah / berubah -> dihitung ulang di AfterImport
     private array $touchedShipments = [];
 
     // no_shipment => [no_shipment, biaya 1 mobil]  (baris PERTAMA yang terisi)
-    private array $groupBiaya    = [];
+    private array $groupBiaya = [];
     // no_shipment => true kalau angka biaya di Excel beda-beda dalam 1 shipment
     private array $biayaConflict = [];
 
@@ -106,17 +155,20 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
 
     public function getInsertedCount(): int { return $this->inserted; }
     public function getUpdatedCount(): int { return $this->updated; }
+    public function getUnchangedCount(): int { return $this->unchanged; }
     public function getImportedCount(): int { return $this->inserted + $this->updated; }
     public function getSkippedCount(): int { return $this->skipped; }
+    public function getSkippedRows(): array { return $this->skippedRows; }
     public function getFailedCount(): int { return $this->failed; }
     public function getFailedList(): array { return $this->failedList; }
     public function getNoLeadTime(): array { return $this->noLeadTime; }
     public function getUnmatchedTujuan(): array { return $this->unmatchedTujuan; }
+    public function getIgnoredHeaders(): array { return array_values(array_unique($this->ignoredHeaders)); }
     public function getBiayaConflict(): array { return array_map('strval', array_keys($this->biayaConflict)); }
 
     public function __construct()
     {
-        // Master tarif: route -> kandidat (ekpedisi, mobil, kapasitas). Biaya tarif tidak dipakai lagi.
+        // Master tarif: route -> kandidat (ekpedisi, mobil, kapasitas)
         if (self::$tarifByRoute === null) {
             self::$tarifByRoute = DB::table(self::TARIF_TABLE)
                 ->select('ekpedisi', 'route', 'mobil', 'kubikasi', 'tonase')
@@ -127,19 +179,30 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         // Master tujuan: WAJIB difilter Div = 'Pasuruan'
         if (self::$customerMap === null) {
             self::$customerMap = DB::table('tujuanfillterr')
-                ->select(
-                    'tujuan',
-                    'dist_channel',
-                    'transport_lead_time',
-                    'pulau',
-                    'area',
-                    'Planner',
-                    'biaya_kuli',
-                    'Monitoring'
-                )
+                ->select('tujuan', 'dist_channel', 'transport_lead_time', 'pulau', 'area', 'kota', 'Planner', 'biaya_kuli', 'Monitoring')
                 ->where('Div', 'Pasuruan')
                 ->get()
                 ->keyBy(fn($row) => preg_replace('/\s+/', ' ', trim(strtolower($row->tujuan))));
+        }
+        // Semua tujuan yang ada di master, apa pun Div-nya (hanya untuk cek "tidak ada di master")
+if (self::$tujuanAll === null) {
+    self::$tujuanAll = DB::table('tujuanfillterr')
+        ->select('tujuan')
+        ->get()
+        ->mapWithKeys(fn($row) => [
+            preg_replace('/\s+/', ' ', trim(strtolower((string) $row->tujuan))) => true,
+        ])
+        ->all();
+}
+
+        // Kolom tabel (di luar kolom generated dan SKIP_COLUMNS)
+        if (self::$dbColumns === null) {
+            self::$dbColumns = [];
+            foreach (DB::select('SHOW COLUMNS FROM `' . self::TABLE . '`') as $c) {
+                if (stripos((string) $c->Extra, 'GENERATED') !== false) continue;
+                if (in_array($c->Field, self::SKIP_COLUMNS, true)) continue;
+                self::$dbColumns[$c->Field] = $this->kindOf(strtolower($c->Type));
+            }
         }
     }
 
@@ -178,6 +241,9 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
                 }
             });
         }
+
+        // biaya 1 mobil di Excel beda dengan yang tersimpan -> shipment ikut dihitung ulang
+        $this->markBiayaChanged();
     }
 
     private function processRow(array $row): void
@@ -186,12 +252,25 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
 
         if (empty($noShipment)) {
             $this->skipped++;
+
+            if (count($this->skippedRows) < 50) {
+                $this->skippedRows[] = [
+                    'no_shipment_raw' => $row['no_shipment_pasuruan'] ?? '(kolom tidak ada)',
+                    'tujuan'          => $row['tujuan_pasuruan'] ?? null,
+                    'sales_document'  => $row['sales_document_pasuruan'] ?? null,
+                ];
+            }
+            if ($this->skipped <= 30) {
+                logger()->info('PASURUAN SKIP', [
+                    'no_shipment_raw' => $row['no_shipment_pasuruan'] ?? '(kolom tidak ada)',
+                    'tujuan'          => $row['tujuan_pasuruan'] ?? null,
+                    'sales_document'  => $row['sales_document_pasuruan'] ?? null,
+                ]);
+            }
             return;
         }
 
         $tujuan = $this->cleanText($row['tujuan_pasuruan'] ?? null);
-
-        $this->touchedShipments[(string) $noShipment] = true;
 
         try {
             // identitas DO: sales_document -> no_delivery -> no_do
@@ -201,8 +280,23 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
                 'no_do_pasuruan',
             ]));
 
-            $attributes = $this->buildAttributes($row, $noShipment, $tujuan);
-            $attributes['sales_document_pasuruan'] = $doKey;   // harus sama dengan kunci
+            $attributes = array_filter(
+                $this->buildAttributes($row, $noShipment, $tujuan),
+                fn($v) => $v !== null
+            );
+            // hanya kolom yang benar-benar ada di tabel (forceFill tidak menyaring sendiri)
+            $attributes = array_intersect_key($attributes, self::$dbColumns);
+
+            if ($doKey !== null) {
+                $attributes['sales_document_pasuruan'] = $doKey;
+            }
+
+            // default HANYA untuk baris baru
+            $newDefaults = [
+                'biaya_kirim_pasuruan'       => 0,
+                'ketersediaan_unit_pasuruan' => 'BELUM DAPAT',
+                'create_tgl_pasuruan'        => date('Y-m-d H:i:s'),
+            ];
 
             if ($doKey !== null) {
                 $model = LogistikPengirimanPasuruan::firstOrNew([
@@ -211,14 +305,25 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
                     'sales_document_pasuruan' => $doKey,
                 ]);
 
-                // baris baru: biaya_kirim mulai 0 (diisi di recalcShipments)
-                if (!$model->exists) {
-                    $attributes['biaya_kirim_pasuruan'] = 0;
-                }
+                if ($model->exists) {
+                    [$toSave, $changed] = $this->mergeExisting($model, $attributes);
 
-                $model->fill($attributes)->save();
+                    if (!$changed) {
+                        $this->unchanged++;
+                        return;   // sama persis, lewati
+                    }
+
+                    $model->forceFill($toSave)->save();
+                } else {
+                    $model->forceFill($attributes + $newDefaults)->save();   // nilai Excel tetap menang
+                }
             } else {
-                $model = $this->saveWithoutDoKey($noShipment, $tujuan, $attributes);
+                $model = $this->saveWithoutDoKey($noShipment, $tujuan, $attributes, $newDefaults);
+
+                if ($model === null) {   // baris lama tidak berubah
+                    $this->unchanged++;
+                    return;
+                }
             }
 
             if ($model->wasRecentlyCreated) {
@@ -226,6 +331,8 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
             } else {
                 $this->updated++;
             }
+
+            $this->touchedShipments[(string) $noShipment] = true;
         } catch (\Throwable $e) {
             $this->failed++;
             $this->failedList[] = [
@@ -248,9 +355,9 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
     /**
      * ID DO kosong: baris ke-N di file (shipment + tujuan yang sama) dicocokkan
      * dengan baris ke-N di DB (urut id) yang sales_document-nya kosong.
-     * Kalau belum ada, dibuat baris baru.
+     * Return: model (baru / diupdate), atau null kalau baris lama tidak berubah.
      */
-    private function saveWithoutDoKey(string $noShipment, ?string $tujuan, array $attributes)
+    private function saveWithoutDoKey(string $noShipment, ?string $tujuan, array $attributes, array $newDefaults = [])
     {
         $k   = $noShipment . '|' . (string) $tujuan;
         $nth = $this->nullDoSeen[$k] = ($this->nullDoSeen[$k] ?? 0) + 1;
@@ -267,15 +374,94 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         $existing = $q->orderBy('id')->skip($nth - 1)->take(1)->first();
 
         if ($existing) {
-            $existing->update($attributes);
+            [$toSave, $changed] = $this->mergeExisting($existing, $attributes);
+
+            if (!$changed) return null;
+
+            $existing->forceFill($toSave)->save();
             return $existing;
         }
 
-        return LogistikPengirimanPasuruan::create(array_merge([
+        $model = new LogistikPengirimanPasuruan();
+        $model->forceFill(array_merge([
             'no_shipment_pasuruan' => $noShipment,
             'tujuan_pasuruan'      => $tujuan,
-            'biaya_kirim_pasuruan' => 0,
-        ], $attributes));
+        ], $newDefaults, $attributes))->save();
+
+        return $model;
+    }
+
+    /**
+     * Baris yang sudah ada:
+     *  - kolom ALWAYS_OVERWRITE : ditulis kalau nilainya beda
+     *  - kolom lain             : hanya diisi kalau di DB masih kosong
+     * Return [kolom yang perlu ditulis, ada perubahan?]
+     */
+    private function mergeExisting($model, array $attrs): array
+    {
+        $out = [];
+
+        foreach ($attrs as $col => $v) {
+            $cur      = $model->getRawOriginal($col);
+            $curEmpty = $cur === null || trim((string) $cur) === '';
+
+            if (in_array($col, self::ALWAYS_OVERWRITE, true)) {
+                if (!$this->sameValue($cur, $v, $col)) {
+                    $out[$col] = $v;
+                }
+            } elseif ($curEmpty) {
+                $out[$col] = $v;
+            }
+        }
+
+        return [$out, !empty($out)];
+    }
+
+    private function sameValue($a, $b, string $col = ''): bool
+    {
+        $a = $a === null ? '' : trim((string) $a);
+        $b = $b === null ? '' : trim((string) $b);
+
+        if ($a === $b) return true;
+
+        // tanggal: bandingkan bagian tanggalnya saja
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $a) && preg_match('/^\d{4}-\d{2}-\d{2}/', $b)) {
+            return substr($a, 0, 10) === substr($b, 0, 10);
+        }
+
+        // angka (mis. total_kubik varchar "0.44712" vs 0.44712)
+        if (is_numeric($a) && is_numeric($b)) {
+            $tol = $col === 'nilai_muatan_pasuruan' ? 0.005 : 0.000001;
+            return abs((float) $a - (float) $b) < $tol;
+        }
+
+        return false;
+    }
+
+    /** Biaya 1 mobil di Excel beda dengan total kontribusi tersimpan -> tandai shipment untuk dihitung ulang. */
+    private function markBiayaChanged(): void
+    {
+        if (empty($this->groupBiaya)) return;
+
+        $ships = array_map(fn($p) => (string) $p[0], array_values($this->groupBiaya));
+
+        foreach (array_chunk($ships, 500) as $chunk) {
+            $in   = implode(',', array_fill(0, count($chunk), '?'));
+            $rows = DB::select(
+                "SELECT no_shipment_pasuruan AS ns, SUM(COALESCE(kirim_kontribusi_pasuruan, 0)) AS total
+                 FROM " . self::TABLE . "
+                 WHERE no_shipment_pasuruan IN ($in)
+                 GROUP BY no_shipment_pasuruan",
+                $chunk
+            );
+
+            foreach ($rows as $r) {
+                $pool = $this->groupBiaya[$r->ns][1] ?? null;
+                if ($pool !== null && abs($pool - (float) $r->total) > 1.0) {
+                    $this->touchedShipments[(string) $r->ns] = true;
+                }
+            }
+        }
     }
 
     /**
@@ -323,12 +509,10 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         $contractEndDate = $this->convertDate($row['contract_end_date_pasuruan'] ?? null);
 
         // ================= TEXT =================
-        $viaKirim          = $this->cleanText($row['via_kirim_pasuruan'] ?? null);
-        $shippingPoint     = $this->cleanText($row['shipping_point_pasuruan'] ?? null);
-        $ketersediaanUnit  = $this->cleanText($row['ketersediaan_unit_pasuruan'] ?? null);
-        $perubahanMobil    = $this->cleanText($row['perubahan_mobil_pasuruan'] ?? null);
-        $kategoriEkspedisi = $this->getKategoriEkspedisi($noShipment)
-                             ?? $this->cleanText($row['kategori_ekspedisi_pasuruan'] ?? null);
+        $viaKirim           = $this->cleanText($row['via_kirim_pasuruan'] ?? null);
+        $shippingPoint      = $this->cleanText($row['shipping_point_pasuruan'] ?? null);
+        $ketersediaanUnit   = $this->cleanText($row['ketersediaan_unit_pasuruan'] ?? null);
+        $perubahanMobil     = $this->cleanText($row['perubahan_mobil_pasuruan'] ?? null);
         $statusKendaraan    = $this->cleanText($row['status_kendaraan_pasuruan'] ?? null);
         $namaKapal          = $this->cleanText($row['nama_kapal_pasuruan'] ?? null);
         $transportLaut      = $this->cleanText($row['transport_laut_pasuruan'] ?? null);
@@ -340,107 +524,80 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         $createdBy          = $this->cleanText($row['created_by_pasuruan'] ?? null);
         $noPol              = $this->cleanText($row['no_pol_pasuruan'] ?? null);
         $namaDriver         = $this->cleanText($row['nama_driver_pasuruan'] ?? null);
+        $kategoriEkspedisi  = $this->cleanText($row['kategori_ekspedisi_pasuruan'] ?? null)
+                              ?? $this->getKategoriEkspedisi($noShipment);
 
         // identitas per-DO
         $customerReference = $this->cleanText($row['customer_reference_pasuruan'] ?? null);
         $noDelivery        = $this->cleanText($row['no_delivery_pasuruan'] ?? null);
         $noDo              = $this->cleanText($row['no_do_pasuruan'] ?? null);
 
-        // fallback dari Excel kalau tujuan tidak ketemu di master
-        $pulauFromFile      = $this->cleanText($row['pulau_pasuruan'] ?? null);
-        $areaFromFile       = $this->cleanText($row['area_pasuruan'] ?? null);
-        $plannerFromFile    = $this->cleanText($row['planner_pasuruan'] ?? null);
-        $picMonitoringExcel = $this->cleanText($row['pic_monitoring_pasuruan'] ?? null);
-
         // ================= NUMBER =================
-        $leadTimeFromFile  = (int) $this->cleanNumber($row['transport_lead_time_pasuruan'] ?? 0);
-        $nilaiMuatan       = $this->cleanNumber($row['nilai_muatan_pasuruan'] ?? null);
-        $totalDo           = $this->cleanNumber($row['total_do_pasuruan'] ?? null);
-        $actUrutanBongkar  = $this->cleanNumber($row['act_urutan_bongkar_pasuruan'] ?? null);
-        $qtyMonitoring     = $this->cleanNumber($row['qty_monitoring_pasuruan'] ?? null);
+        $num = function ($v) {
+            if ($v === null || $v === '' || $v === '-') return null;
+            if (is_string($v) && str_starts_with(trim($v), '#')) return null;   // #N/A dst
+            return $this->cleanNumber($v);
+        };
+
+        $leadTimeFromFile = (int) $this->cleanNumber($row['transport_lead_time_pasuruan'] ?? 0);
+        $nilaiMuatan      = $num($row['nilai_muatan_pasuruan'] ?? null);
+        $totalDo          = $num($row['total_do_pasuruan'] ?? null);
+        $actUrutanBongkar = $num($row['act_urutan_bongkar_pasuruan'] ?? null);
+        $qtyMonitoring    = $num($row['qty_monitoring_pasuruan'] ?? null);
 
         // actual qty: hanya dianggap terisi kalau memang ada di Excel
-        $actualRaw = $row['actual_delivery_quantity_pasuruan'] ?? null;
-        $actualDeliveryQty = ($actualRaw === null || $actualRaw === '' || $actualRaw === '-')
-            ? null
-            : $this->cleanNumber($actualRaw);
+        $actualDeliveryQty = $num($row['actual_delivery_quantity_pasuruan'] ?? null);
 
         // total kubik/tonase per DO apa adanya, dijumlahkan di recalc
         $totalKubik  = $this->cleanDecimal($row['total_kubik_pasuruan'] ?? null);
         $totalTonase = $this->cleanDecimal($row['total_tonase_pasuruan'] ?? null);
 
-        // ================= FORWARD-FILL (route/mobil/ekspedisi) =================
-        if ($noShipment !== $this->lastNoShipment) {
-            $this->lastRoute    = null;
-            $this->lastMobil    = null;
-            $this->lastEkpedisi = null;
-        }
-
-        $route = $this->applyRouteAlias(
-            $this->cleanText($row['route_pasuruan'] ?? null) ?: $this->lastRoute
-        );
-        $mobil = $this->cleanText($row['mobil_pasuruan'] ?? null) ?: $this->lastMobil;
-
-        // nama ekspedisi dari Excel disamakan dengan nama di master (kalau maksudnya sama)
-        $ekspedisi = $this->canonEkspedisi(
-            $this->cleanText($row['ekspedisi_pasuruan'] ?? null)
-        ) ?: $this->lastEkpedisi;
-
-        if ($route)     $this->lastRoute    = $route;
-        if ($mobil)     $this->lastMobil    = $mobil;
-        if ($ekspedisi) $this->lastEkpedisi = $ekspedisi;
-
-        $this->lastNoShipment = $noShipment;
+        // ================= ROUTE / MOBIL / EKSPEDISI (apa adanya dari baris Excel) =================
+        $route     = $this->cleanText($row['route_pasuruan'] ?? null);
+        $mobil     = $this->cleanText($row['mobil_pasuruan'] ?? null);
+        $ekspedisi = $this->cleanText($row['ekspedisi_pasuruan'] ?? null);
 
         // ================= KAPASITAS DARI TARIF (kubikasi & tonase saja) =================
         $tarifRow = $this->findTarif($route, $ekspedisi, $mobil);
         $kubikasi = $tarifRow ? $this->cleanDecimal($tarifRow->kubikasi ?? null) : null;
         $tonase   = $tarifRow ? $this->cleanDecimal($tarifRow->tonase ?? null)   : null;
 
-        // kirim_kontribusi & biaya_kirim TIDAK diisi di sini:
-        // dihitung di recalcShipments() dari biaya 1 mobil per shipment ($this->groupBiaya)
+        // Excel diprioritaskan, tarif jadi cadangan
+        $kubikasi = $this->cleanDecimal($row['kubikasi_pasuruan'] ?? null) ?? $kubikasi;
+        $tonase   = $this->cleanDecimal($row['tonase_pasuruan']   ?? null) ?? $tonase;
+
+        // kirim_kontribusi & biaya_kirim TIDAK diisi di sini (lihat recalcShipments)
 
         // ================= LOOKUP MASTER (Div = Pasuruan) =================
-        $tujuanKey    = preg_replace('/\s+/', ' ', trim(strtolower((string) $tujuan)));
-        $customerData = self::$customerMap[$tujuanKey] ?? null;
+     $tujuanKey = preg_replace('/\s+/', ' ', trim(strtolower((string) $tujuan)));
 
-        if (!$customerData && $tujuan) {
-            $this->unmatchedTujuan[$tujuan] = $tujuan;
-        }
+// hanya dilaporkan kalau tujuan tidak ada di tujuanfillterr sama sekali (Div apa pun)
+if ($tujuan && !isset(self::$tujuanAll[$tujuanKey])) {
+    $this->unmatchedTujuan[$tujuan] = $tujuan;
+}
 
-        $distChannel    = ($customerData->dist_channel ?? null)
-            ?: $this->cleanText($row['dist_channel_pasuruan'] ?? null);
-        $areaMaster     = $customerData->area ?? null;
-        $pulauMaster    = $customerData->pulau ?? null;
-        $plannerMaster  = $customerData->Planner ?? null;
-        $picMaster      = $customerData->Monitoring ?? null;
-        $biayaKuli      = $customerData->biaya_kuli ?? null;
-        $leadTimeMaster = $customerData->transport_lead_time ?? null;
+        $distChannel   = $this->cleanText($row['dist_channel_pasuruan'] ?? null);
+        $area          = $this->cleanText($row['area_pasuruan'] ?? null);
+        $kota          = $this->cleanText($row['kota_pasuruan'] ?? null);
+        $pulau         = $this->cleanText($row['pulau_pasuruan'] ?? null);
+        $planner       = $this->cleanText($row['planner_pasuruan'] ?? null);
+        $picMonitoring = $this->cleanText($row['pic_monitoring_pasuruan'] ?? null);
 
-        $area          = $areaMaster ?: $areaFromFile;
-        $pulau         = $pulauMaster ?: $pulauFromFile;
-        $planner       = $plannerMaster ?: $plannerFromFile;
-        $picMonitoring = $picMaster ?: $picMonitoringExcel;
-        $leadTime      = ($leadTimeMaster !== null && $leadTimeMaster !== '')
-            ? (int) $leadTimeMaster
-            : $leadTimeFromFile;
+        // lead time: kolom Excel dulu, cadangan peta area
+        $areaKey  = str_replace(' ', '_', strtoupper(trim((string) $area)));
+        $leadTime = $leadTimeFromFile > 0
+            ? $leadTimeFromFile
+            : (self::AREA_LEAD_TIME_PASURUAN[$areaKey] ?? 0);
 
         if ($leadTime <= 0 && $tanggalKeluarGudang) {
             $this->noLeadTime[] = "{$noShipment} - {$tujuan}";
         }
 
         // ================= NORMALISASI KETERSEDIAAN UNIT =================
-        if ($ketersediaanUnit === null || $ketersediaanUnit === '' || $ketersediaanUnit === '-') {
-            $ketersediaanUnit = 'BELUM DAPAT';
-        } else {
+        if ($ketersediaanUnit !== null) {
             $ketersediaanUnit = strtoupper(trim($ketersediaanUnit));
-        }
-
-        if (in_array($ketersediaanUnit, ['SUDAH DAPAT MOBIL', 'READY MOBIL', 'READY'])) {
-            $ketersediaanUnit = 'SUDAH DAPAT';
-        }
-        if (in_array($ketersediaanUnit, ['BELUM DAPAT MOBIL', 'PENDING'])) {
-            $ketersediaanUnit = 'BELUM DAPAT';
+            if (in_array($ketersediaanUnit, ['SUDAH DAPAT MOBIL', 'READY MOBIL', 'READY'])) $ketersediaanUnit = 'SUDAH DAPAT';
+            if (in_array($ketersediaanUnit, ['BELUM DAPAT MOBIL', 'PENDING']))             $ketersediaanUnit = 'BELUM DAPAT';
         }
 
         // ================= SLA DAPAT MOBIL =================
@@ -472,7 +629,12 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         }
 
         // ================= ESTIMASI, PERJALANAN, SLA TIBA, OVERSTAY, SLA BONGKAR =================
-        $keluar  = $tanggalKeluarGudang ? strtotime($tanggalKeluarGudang) : null;
+        $keluarTs = [];
+        foreach (array_column(ManagerController::GUDANG_PASURUAN, 'keluar') as $c) {
+            $d = $this->convertDate($row[$c] ?? null);
+            if ($d) $keluarTs[] = strtotime($d);
+        }
+        $keluar  = $keluarTs ? max($keluarTs) : ($tanggalKeluarGudang ? strtotime($tanggalKeluarGudang) : null);
         $tiba    = $tanggalTiba ? strtotime($tanggalTiba) : null;
         $bongkar = $tanggalBongkar ? strtotime($tanggalBongkar) : null;
 
@@ -521,19 +683,23 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
                 break;
         }
 
+        if ($statusAkhir === '-')     $statusAkhir = null;
+        if ($monitoringAlert === '-') $monitoringAlert = null;
+        if ($actionRequired === '-')  $actionRequired = null;
+
         // ================= SELISIH QTY DO =================
-        // hanya diisi kalau Excel memang punya actual qty (kalau tidak, dibiarkan kosong
-        // supaya controller tidak menganggap selisih = seluruh qty)
+        // hanya diisi kalau Excel memang punya actual qty
         $selisihQty = $actualDeliveryQty !== null
             ? (float) $totalDo - (float) $actualDeliveryQty
             : null;
 
-        return [
+        $attrs = [
             // ================= BASIC =================
-            'transport_lead_time_pasuruan' => $leadTime,
+            'transport_lead_time_pasuruan' => $leadTime > 0 ? $leadTime : null,
             'planner_pasuruan'             => $planner,
             'dist_channel_pasuruan'        => $distChannel,
             'area_pasuruan'                => $area,
+            'kota_pasuruan'                => $kota,
             'pulau_pasuruan'               => $pulau,
 
             'route_pasuruan'     => $route,
@@ -545,11 +711,10 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
             'perubahan_mobil_pasuruan'   => $perubahanMobil,
 
             'nilai_muatan_pasuruan' => $nilaiMuatan,
-            'kubikasi_pasuruan'     => $kubikasi,
-            'tonase_pasuruan'       => $tonase,
-            'total_kubik_pasuruan'  => $totalKubik,
-            'total_tonase_pasuruan' => $totalTonase,
-            'biaya_kuli_pasuruan'   => $biayaKuli,
+            'kubikasi_pasuruan'     => $this->decStr($kubikasi),
+            'tonase_pasuruan'       => $this->decStr($tonase),
+            'total_kubik_pasuruan'  => $this->decStr($totalKubik),
+            'total_tonase_pasuruan' => $this->decStr($totalTonase),
 
             'kategori_ekspedisi_pasuruan' => $kategoriEkspedisi,
             'ekspedisi_pasuruan'          => $ekspedisi,
@@ -624,8 +789,28 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
             'shipping_point_pasuruan'     => $shippingPoint,
             'qty_monitoring_pasuruan'     => $qtyMonitoring,
             'created_by_pasuruan'         => $createdBy,
-            'create_tgl_pasuruan'         => date('Y-m-d H:i:s'),
         ];
+
+        // ================= SISA HEADER EXCEL (kolom tabel yang belum diisi di atas) =================
+        foreach ($row as $header => $value) {
+            if (!is_string($header) || !str_ends_with($header, '_pasuruan')) continue;
+
+            if (!isset(self::$dbColumns[$header])) {
+                if (!isset(self::HEADER_ALIASES[$header])) {
+                    $this->ignoredHeaders[] = substr($header, 0, -9);
+                }
+                continue;
+            }
+
+            if (in_array($header, self::RECALC_COLUMNS, true)) continue;
+            if (in_array($header, self::NUMERIC_TEXT_COLUMNS, true)) continue;
+            if (($attrs[$header] ?? null) !== null) continue;
+
+            $v = $this->convertByKind($value, self::$dbColumns[$header]);
+            if ($v !== null) $attrs[$header] = $v;
+        }
+
+        return $attrs;
     }
 
     // ================= AFTER IMPORT =================
@@ -646,66 +831,87 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         $table     = self::TABLE;
         $shipments = array_map('strval', array_keys($this->touchedShipments));
 
-        $n   = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
-        $tk  = $n('total_kubik_pasuruan');
-        $tt  = $n('total_tonase_pasuruan');
-        $nm  = $n('nilai_muatan_pasuruan');
-        $bk  = $n('biaya_kirim_pasuruan');
-        $kk  = $n('kirim_kontribusi_pasuruan');
-        $kub = "MAX(CAST(NULLIF(TRIM(kubikasi_pasuruan), '') AS DECIMAL(18,4)))";
-        $ton = "MAX(CAST(NULLIF(TRIM(tonase_pasuruan), '')   AS DECIMAL(18,4)))";
+        // kolom varchar: hanya di-CAST kalau isinya benar-benar angka (#N/A, "-", teks => 0 / NULL)
+        $cast = fn($c) => "CAST(IF(TRIM({$c}) REGEXP '" . self::NUM_RE . "', TRIM({$c}), NULL) AS DECIMAL(18,6))";
+        $vc   = fn($c) => "IFNULL(" . $cast($c) . ", 0)";
+        // kolom decimal: cukup COALESCE
+        $dec  = fn($c) => "COALESCE({$c}, 0)";
+
+        $tk  = $vc('total_kubik_pasuruan');
+        $tt  = $vc('total_tonase_pasuruan');
+        $nm  = $dec('nilai_muatan_pasuruan');
+        $bk  = $dec('biaya_kirim_pasuruan');
+        $kk  = $dec('kirim_kontribusi_pasuruan');
+        $kub = 'MAX(' . $cast('kubikasi_pasuruan') . ')';
+        $ton = 'MAX(' . $cast('tonase_pasuruan') . ')';
+
+        // bungkus tiap UPDATE dengan label supaya ketahuan kalau ada yang gagal
+        $run = function (string $label, string $sql, array $bind) {
+            try {
+                DB::update($sql, $bind);
+            } catch (\Throwable $e) {
+                logger()->error("RECALC GAGAL: {$label}", ['error' => $e->getMessage()]);
+                throw $e;
+            }
+        };
 
         foreach (array_chunk($shipments, 500) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
             $b2 = array_merge($chunk, $chunk);
             $b3 = array_merge($chunk, $chunk, $chunk);
 
-            // ---- safety net: isi route/mobil/ekspedisi kosong dari baris lain ----
-            foreach (['route_pasuruan', 'mobil_pasuruan', 'ekspedisi_pasuruan'] as $col) {
-                DB::update("
-                    UPDATE {$table} lp
-                    JOIN (
-                        SELECT no_shipment_pasuruan, MIN($col) AS val
-                        FROM {$table}
-                        WHERE $col IS NOT NULL AND $col != ''
-                          AND no_shipment_pasuruan IN ($in)
-                        GROUP BY no_shipment_pasuruan
-                    ) x ON lp.no_shipment_pasuruan = x.no_shipment_pasuruan
-                    SET lp.$col = x.val
-                    WHERE (lp.$col IS NULL OR lp.$col = '')
-                      AND lp.no_shipment_pasuruan IN ($in)
-                ", $b2);
-            }
-
             // ---- KIRIM KONTRIBUSI per DO + BIAYA KIRIM per baris ----
             // pool (biaya 1 mobil) dibagi sesuai porsi total_kubik DO di shipment itu.
-            // biaya_kirim per baris = kirim_kontribusi baris itu, karena controller
-            // menjumlahkan per shipment + tujuan (SUM biaya_kirim kalau ada kontribusi).
-            $tkLp  = $n('lp.total_kubik_pasuruan');
+            $tkLp = $vc('lp.total_kubik_pasuruan');
+
             $share = "CASE WHEN g.sum_kubik > 0
-                           THEN ROUND(? * {$tkLp} / g.sum_kubik, 2)
-                           ELSE ROUND(? / g.cnt, 2) END";
+                           THEN ROUND(CAST(? AS DECIMAL(18,2)) * {$tkLp} / g.sum_kubik, 2)
+                           ELSE ROUND(CAST(? AS DECIMAL(18,2)) / g.cnt, 2) END";
 
+            // kirim_kontribusi kolomnya decimal(10,2): dibatasi supaya tidak out of range
+            $shareKk = "LEAST(99999999.99, {$share})";
+
+            $pools = [];
             foreach ($this->groupBiaya as [$sh, $pool]) {
-                if (!in_array((string) $sh, $chunk, true)) continue;
+                $pools[(string) $sh] = $pool;
+            }
 
-                DB::update("
+            // shipment tanpa biaya di Excel: pakai total kontribusi yang sudah tersimpan
+            $missing = array_values(array_diff($chunk, array_keys($pools)));
+            if ($missing) {
+                $inM   = implode(',', array_fill(0, count($missing), '?'));
+                $saved = DB::select("
+                    SELECT no_shipment_pasuruan AS ns, SUM({$kk}) AS pool
+                    FROM {$table}
+                    WHERE no_shipment_pasuruan IN ({$inM})
+                    GROUP BY no_shipment_pasuruan
+                    HAVING SUM({$kk}) > 0
+                ", $missing);
+
+                foreach ($saved as $s) {
+                    $pools[(string) $s->ns] = (float) $s->pool;
+                }
+            }
+
+            foreach ($pools as $sh => $pool) {
+                $sh = (string) $sh;
+                if (!in_array($sh, $chunk, true)) continue;
+
+                $run('kontribusi', "
                     UPDATE {$table} lp
                     CROSS JOIN (
                         SELECT SUM({$tk}) AS sum_kubik, COUNT(*) AS cnt
                         FROM {$table}
                         WHERE no_shipment_pasuruan = ?
                     ) g
-                    SET lp.kirim_kontribusi_pasuruan = {$share},
+                    SET lp.kirim_kontribusi_pasuruan = {$shareKk},
                         lp.biaya_kirim_pasuruan      = {$share}
                     WHERE lp.no_shipment_pasuruan = ?
                 ", [$sh, $pool, $pool, $pool, $pool, $sh]);
             }
 
             // ---- CR: per baris sesuai kontribusi nilai_muatan ----
-            // biaya shipment = SUM(biaya) kalau ada kirim_kontribusi,
-            // selain itu SUM dari MAX(biaya) tiap tujuan (DO satu tujuan tidak dihitung dobel)
-            DB::update("
+            $run('cr', "
                 UPDATE {$table} lp
                 JOIN (
                     SELECT ns,
@@ -725,15 +931,15 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
                     GROUP BY ns
                 ) x ON lp.no_shipment_pasuruan = x.ns
                 SET lp.cr_pasuruan = IF(
-                    x.muatan = 0 OR {$n('lp.nilai_muatan_pasuruan')} <= 0,
+                    x.muatan = 0 OR COALESCE(lp.nilai_muatan_pasuruan, 0) <= 0,
                     0,
-                    ROUND(({$n('lp.nilai_muatan_pasuruan')} * COALESCE(x.biaya, 0)) / (x.muatan * x.muatan) * 100, 4)
+                    ROUND((COALESCE(lp.nilai_muatan_pasuruan, 0) * COALESCE(x.biaya, 0)) / (x.muatan * x.muatan) * 100, 4)
                 )
                 WHERE lp.no_shipment_pasuruan IN ($in)
             ", $b2);
 
             // ---- hasil kubik/tonase (per shipment + tujuan) & pengiriman optimal (per shipment) ----
-            DB::update("
+            $run('hasil', "
                 UPDATE {$table} lp
                 JOIN (
                     SELECT no_shipment_pasuruan AS ns,
@@ -769,7 +975,7 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
             ", $b3);
 
             // ---- optimal per customer (per shipment + tujuan) ----
-            DB::update("
+            $run('optimal_customer', "
                 UPDATE {$table} lp
                 JOIN (
                     SELECT no_shipment_pasuruan AS ns,
@@ -794,15 +1000,34 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         }
     }
 
-    // ================= BUSINESS HELPERS =================
+    // ================= TIPE KOLOM =================
 
-    private function applyRouteAlias(?string $route): ?string
+    private function kindOf(string $type): string
     {
-        if ($route === null || $route === '') return $route;
-
-        $key = $this->normalize($route);
-        return self::ROUTE_ALIASES[$key] ?? $route;
+        if (preg_match('/^(datetime|timestamp|date)/', $type))               return 'date';
+        if (preg_match('/^(tinyint|smallint|mediumint|int|bigint)/', $type)) return 'int';
+        if (preg_match('/^(decimal|numeric|float|double)/', $type))          return 'decimal';
+        return 'string';
     }
+
+    private function convertByKind($v, string $kind)
+    {
+        if ($v === null || (is_string($v) && trim($v) === '')) return null;
+
+        switch ($kind) {
+            case 'date':
+                return $this->convertDate($v);
+            case 'int':
+                $n = $this->cleanDecimal($v);
+                return $n === null ? null : (int) round($n);
+            case 'decimal':
+                return $this->cleanDecimal($v);
+            default:
+                return $this->cleanText($v);
+        }
+    }
+
+    // ================= BUSINESS HELPERS =================
 
     private function getKategoriEkspedisi(?string $noShipment): ?string
     {
@@ -832,76 +1057,6 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
             return ['status_akhir' => 'Delay Pembongkaran', 'alert' => 'Delay Pembongkaran'];
         }
         return ['status_akhir' => 'Delay Total', 'alert' => 'Delivered Delay'];
-    }
-
-    // ================= NAMA EKSPEDISI: SAMAKAN DENGAN MASTER =================
-
-    /**
-     * Huruf kecil, tanpa awalan PT/CV/UD/PD, tanpa tanda baca dan spasi.
-     * "PT. Prima Trans Logistik" dan "Prima Trans Logistik" -> "primatranslogistik".
-     */
-    private function ekspedisiKey(?string $v): string
-    {
-        $k = strtolower($this->normalize($v));
-        $k = preg_replace('/^(pt|cv|ud|pd)\b[\s\.]*/', '', $k);
-        return preg_replace('/[^a-z0-9]+/', '', $k);
-    }
-
-    /**
-     * Cari nama di master yang maksudnya sama dengan $name.
-     * Dipakai kalau cocok persis (setelah normalisasi), atau sangat mirip
-     * dan jelas lebih mirip ke satu nama dibanding yang lain. Selain itu null.
-     */
-    private function resolveEkspedisiName(?string $name, $candidates): ?string
-    {
-        $key = $this->ekspedisiKey($name);
-        if ($key === '') return null;
-
-        if (isset(self::EKSPEDISI_ALIASES[$key])) {
-            return self::EKSPEDISI_ALIASES[$key];
-        }
-
-        $best = null; $bestScore = 0.0; $second = 0.0;
-
-        foreach ($candidates->pluck('ekpedisi')->filter()->unique() as $master) {
-            $mk = $this->ekspedisiKey($master);
-            if ($mk === '') continue;
-
-            if ($mk === $key) return $master;
-
-            similar_text($key, $mk, $pct);
-            $score = $pct / 100;
-
-            if (min(strlen($key), strlen($mk)) >= 6
-                && (str_contains($mk, $key) || str_contains($key, $mk))) {
-                $score = max($score, 0.9);
-            }
-
-            if ($score > $bestScore)  { $second = $bestScore; $bestScore = $score; $best = $master; }
-            elseif ($score > $second) { $second = $score; }
-        }
-
-        return ($best !== null && $bestScore >= 0.85 && ($bestScore - $second) >= 0.05) ? $best : null;
-    }
-
-    /** Nama ekspedisi dari Excel -> nama di master; kalau tidak yakin, apa adanya. */
-    private function canonEkspedisi(?string $v): ?string
-    {
-        if ($v === null || $v === '') return $v;
-
-        if (array_key_exists($v, $this->ekspedisiCanon)) {
-            return $this->ekspedisiCanon[$v];
-        }
-
-        if (self::$ekspedisiMaster === null) {
-            self::$ekspedisiMaster = self::$tarifByRoute->flatten(1)
-                ->pluck('ekpedisi')->filter()->unique()->values()
-                ->map(fn($n) => (object) ['ekpedisi' => $n]);
-        }
-
-        $match = $this->resolveEkspedisiName($v, self::$ekspedisiMaster);
-
-        return $this->ekspedisiCanon[$v] = ($match ?? $v);
     }
 
     /**
@@ -954,8 +1109,10 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
 
     private function cleanText($value)
     {
-        if ($value === null || $value === '' || $value === '-' || $value === '#VALUE!') return null;
+        if ($value === null || $value === '' || $value === '-') return null;
         if (is_array($value)) return null;
+
+        if (is_string($value) && in_array(trim($value), self::ERR_VALUES, true)) return null;
 
         // angka dari Excel (mis. 1201222007) jangan jadi notasi ilmiah / desimal
         if (is_float($value) && floor($value) == $value) {
@@ -966,6 +1123,7 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         $value = trim(preg_replace('/\s+/', ' ', $value));
 
         if ($value === '' || str_contains($value, '=')) return null;
+        if (in_array($value, self::ERR_VALUES, true)) return null;
 
         return $value;
     }
@@ -1003,14 +1161,25 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
         return is_numeric($value) ? (float) $value : null;
     }
 
+    /** float -> teks angka polos tanpa notasi ilmiah (untuk kolom varchar angka) */
+    private function decStr(?float $v): ?string
+    {
+        if ($v === null) return null;
+
+        $s = rtrim(rtrim(sprintf('%.6F', $v), '0'), '.');
+
+        return ($s === '' || $s === '-0') ? '0' : $s;
+    }
+
     /**
      * Tanggal: serial Excel, atau teks.
-     * Teks "a/b/Y": kalau a > 12 dianggap d/m/Y, selain itu m/d/Y
-     * (sesuai file kamu, mis. 10/31/2026 dan 11/2/2026).
+     * Teks "a/b/Y": kalau a > 12 dianggap d/m/Y, selain itu m/d/Y.
      */
     private function convertDate($value)
     {
-        if (!$value || $value == '-' || $value == '#VALUE!') return null;
+        if (!$value || $value == '-') return null;
+
+        if (is_string($value) && in_array(trim($value), self::ERR_VALUES, true)) return null;
 
         if ($value instanceof \DateTimeInterface) {
             return $value->format('Y-m-d');
@@ -1040,6 +1209,8 @@ class LogistikPasuruanImport implements ToCollection, WithHeadingRow, WithCalcul
     private function convertPeriode($value): ?string
     {
         if ($value === null || $value === '' || $value === '-') return null;
+
+        if (is_string($value) && in_array(trim($value), self::ERR_VALUES, true)) return null;
 
         if ($value instanceof \DateTimeInterface) {
             return $value->format('m-Y');

@@ -951,6 +951,7 @@
                         <tr>
                             <th>No Shipment</th>
                             <th>Tujuan</th>
+                            <th>Sales Document</th>
                             <th>Alasan Diupdate</th>
                         </tr>
                     </thead>
@@ -959,6 +960,7 @@
                         <tr>
                             <td>{{ $c['no_shipment'] }}</td>
                             <td>{{ $c['tujuan'] }}</td>
+                          <td>{{ $c['sales_document'] ?? '-' }}</td>
                             <td style="white-space:normal;">
                                 @foreach($c['alasan'] as $a)
                                 <div>• {{ \Illuminate\Support\Str::limit($a, 120) }}</div>

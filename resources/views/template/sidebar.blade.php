@@ -108,7 +108,7 @@ $currentRoute = request()->route()->getName() ?? '';
 
     <ul class="submenu" id="dataLogistikSubmenu"
         style="display: {{ request()->routeIs('spvplanner.data*') ? 'block' : 'none' }};">
-        <li><a href="{{ route('full.data.logistik') }}">📋 Full Data Logistik Jakarta</a></li>
+        <li><a href="{{ route('spvplanner.full.data.logistik') }}">📋 Full Data Logistik Jakarta</a></li>
         <li>
             <a href="{{ route('spvplanner.data.pasuruan') }}"
                 class="{{ request()->routeIs('spvplanner.data.pasuruan') ? 'active' : '' }}">
@@ -791,15 +791,40 @@ $currentRoute = request()->route()->getName() ?? '';
 </style>
 
 <script>
-    function toggleSubmenu(id, el) {
-        const submenu = document.getElementById(id);
-        const isOpen = submenu.style.display === 'block';
-
-        submenu.style.display = isOpen ? 'none' : 'block';
-
-        const arrow = el.querySelector('.arrow');
-        if (arrow) {
-            arrow.classList.toggle('open', !isOpen);
-        }
+(function () {
+    function pasangToken(token) {
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) meta.setAttribute('content', token);
+        document.querySelectorAll('input[name="_token"]').forEach(function (i) { i.value = token; });
     }
+
+    function segarkan() {
+        fetch('{{ route("csrf.refresh") }}', { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d && d.token) pasangToken(d.token); })
+            .catch(function () {});
+    }
+
+    setInterval(segarkan, 10 * 60 * 1000);          // tiap 10 menit
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) segarkan();            // saat tab dibuka lagi
+    });
+
+    // semua AJAX jQuery selalu pakai token terbaru
+    if (window.jQuery) {
+        jQuery.ajaxPrefilter(function (opt, orig, xhr) {
+            var m = document.querySelector('meta[name="csrf-token"]');
+            if (m) xhr.setRequestHeader('X-CSRF-TOKEN', m.getAttribute('content'));
+        });
+    }
+})();
+
+function toggleSubmenu(id, el) {
+    var sub = document.getElementById(id);
+    if (!sub) return;
+    var open = sub.style.display === 'block';
+    sub.style.display = open ? 'none' : 'block';
+    var arrow = el.querySelector('.arrow');
+    if (arrow) arrow.classList.toggle('open', !open);
+}
 </script>

@@ -67,6 +67,7 @@ class LogistikPengirimanPasuruan extends Model
     'customer_reference_pasuruan',
     'cr_shipment_pasuruan',
     'tanggal_shipment_pasuruan',
+    'kota_pasuruan',
     'periode_shipment_pasuruan',
     'contract_end_date_pasuruan',
     'planning_loading_puntir_pasuruan',

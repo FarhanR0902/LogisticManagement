@@ -27,6 +27,106 @@ class MonitoringController extends Controller
         '_4' => 'P5',
         '_5' => 'FIFATEX',
     ];
+    private const AREA_LEAD_TIME = [
+    'ACEH' => 5, 'BANTEN' => 1, 'BENGKULU' => 3, 'JABODEBEK' => 1,
+    'JABODETABEK' => 1, 'JAMBI' => 3, 'JAWA_BARAT' => 1, 'JAWA_TENGAH' => 2,
+    'JAWA_TIMUR' => 3, 'KALIMANTAN_BARAT' => 6, 'KEP._BANGKA_BELITUNG' => 3,
+    'KEP._RIAU' => 6, 'LAMPUNG' => 2, 'RIAU' => 3, 'SULAWESI_SELATAN' => 6,
+    'SULAWESI_UTARA' => 14, 'SUMATERA_BARAT' => 3, 'SUMATERA_SELATAN' => 2,
+    'SUMATERA_UTARA' => 5, 'YOGYAKARTA' => 2,
+];
+/** Key area dari kota dulu (area di Excel kadang ikut area shipment), fallback ke kolom area */
+private function areaKeyFromRow(object $r): ?string
+{
+    $norm = fn($v) => strtoupper(str_replace(' ', '_', trim((string) $v)));
+
+    $kota = $norm($r->kota ?? '');
+    if ($kota !== '') {
+        if (isset(self::AREA_LEAD_TIME[$kota])) return $kota;
+
+        // "LAMPUNG_UTARA" -> LAMPUNG ; key terpanjang dicek dulu (KEP._RIAU sebelum RIAU)
+        $keys = array_keys(self::AREA_LEAD_TIME);
+        usort($keys, fn($a, $b) => strlen($b) <=> strlen($a));
+        foreach ($keys as $k) {
+            if (str_contains($kota, $k)) return $k;
+        }
+    }
+
+    $area = $norm($r->area ?? '');
+    return isset(self::AREA_LEAD_TIME[$area]) ? $area : null;
+}
+
+private function leadTimeRow(object $r): ?int
+{
+    $key = $this->areaKeyFromRow($r);
+    if ($key !== null) return self::AREA_LEAD_TIME[$key];
+
+    return is_numeric($r->transport_lead_time ?? null) ? (int) $r->transport_lead_time : null;
+}
+public function hitungEstimasiShipment(?string $noShipment): void
+{
+    if (trim((string) $noShipment) === '') return;
+
+    $rows = DB::table('logistik_pengiriman')->where('no_shipment', $noShipment)->get();
+    if ($rows->isEmpty()) return;
+
+    $keluarCols = array_map(fn($s) => "tanggal_keluar_gudang{$s}", $this->gudangSuffixes());
+
+    // acuan: keluar gudang terakhir -> dapat unit -> rencana kirim -> naik logistik
+    $acuan = $rows->flatMap(fn($r) => array_map(fn($c) => $r->$c ?? null, $keluarCols))
+            ->filter()->max()
+        ?: $rows->pluck('tanggal_dpt_unit')->filter()->max()
+        ?: $rows->pluck('rencana_kirim')->filter()->max()
+        ?: $rows->pluck('tanggal_naik_logistik')->filter()->max();
+
+$drops = $rows->groupBy(fn($r) => (string) ($r->tujuan ?? ''))
+    ->map(function ($g) {
+        $first = $g->sortBy('id')->first();
+        $urut  = $g->pluck('act_urutan_bongkar')->filter(fn($v) => is_numeric($v))->min();
+        return (object) [
+            'tujuan' => (string) ($first->tujuan ?? ''),
+            'urutan' => $urut ?? PHP_INT_MAX,
+            'lead'   => $this->leadTimeRow($first),
+            'id'     => $first->id,
+        ];
+    })
+    ->sortBy([['urutan', 'asc'], ['lead', 'asc'], ['id', 'asc']])
+    ->values();
+
+foreach ($drops as $i => $d) {
+    $upd = [];
+
+    if ($d->lead !== null) {
+        $upd['transport_lead_time'] = $d->lead;               // dasar per area: 2, 3, dst
+        if ($acuan) {
+            $upd['estimasi_tiba'] = date('Y-m-d', strtotime('+' . ($d->lead + $i) . ' days', strtotime($acuan)));
+        }
+    }
+
+    if (!$upd) continue;   // acuan/lead kosong -> JANGAN timpa estimasi lama dengan NULL
+
+    DB::table('logistik_pengiriman')
+        ->where('no_shipment', $noShipment)
+        ->whereRaw("COALESCE(tujuan,'') = ?", [$d->tujuan])
+        ->update($upd);
+}
+    // SLA tiba ikut estimasi baru (baris yang tanggal tiba-nya sudah diisi)
+    DB::table('logistik_pengiriman')
+        ->where('no_shipment', $noShipment)
+        ->whereRaw("NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL")
+        ->whereNotNull('estimasi_tiba')
+        ->update(['sla_tiba' => DB::raw("CASE WHEN DATE(tanggal_tiba) <= DATE(estimasi_tiba) THEN 'On Time' ELSE 'Delay' END")]);
+
+    DB::table('logistik_pengiriman')
+        ->where('no_shipment', $noShipment)
+        ->whereRaw("NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL")
+        ->get(['id', 'sla_tiba', 'sla_bongkar'])
+        ->each(function ($r) {
+            $l = $this->generateStatusAlert($r->sla_tiba, $r->sla_bongkar ?: '-');
+            DB::table('logistik_pengiriman')->where('id', $r->id)
+                ->update(['status_akhir' => $l['status_akhir'], 'monitoring_alert' => $l['alert']]);
+        });
+}
 
     /** no_shipment berawalan ini tidak ditampilkan di halaman Data Monitoring */
 private const SHIPMENT_DIKECUALIKAN = ['45'];
@@ -1306,24 +1406,25 @@ private function kecualikanShipment($query): void
 
         $logistik->save();
 
-        $this->propagateToGroup($logistik, $data);
+      $this->propagateToGroup($logistik, $data);
+$this->hitungEstimasiShipment($logistik->no_shipment);   // BARU
 
         // propagasi estimasi ke baris lain dalam shipment yang sama (belum tiba): 1 query, bukan save() per baris
-        $baseEstimasi = (!$blocked && $keluar)
-            ? strtotime("+{$leadtime} days", $keluar)
-            : null;
+        // $baseEstimasi = (!$blocked && $keluar)
+        //     ? strtotime("+{$leadtime} days", $keluar)
+        //     : null;
 
-        $lastBongkar = LogistikPengiriman::where('no_shipment', $logistik->no_shipment)
-            ->whereNotNull('tanggal_bongkar')
-            ->max('tanggal_bongkar');
+        // $lastBongkar = LogistikPengiriman::where('no_shipment', $logistik->no_shipment)
+        //     ->whereNotNull('tanggal_bongkar')
+        //     ->max('tanggal_bongkar');
 
-        $nextEstimasi = $lastBongkar
-            ? date('Y-m-d', strtotime($lastBongkar . ' +1 day'))
-            : ($baseEstimasi ? date('Y-m-d', $baseEstimasi) : null);
+        // $nextEstimasi = $lastBongkar
+        //     ? date('Y-m-d', strtotime($lastBongkar . ' +1 day'))
+        //     : ($baseEstimasi ? date('Y-m-d', $baseEstimasi) : null);
 
-        LogistikPengiriman::where('no_shipment', $logistik->no_shipment)
-            ->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")
-            ->update(['estimasi_tiba' => $nextEstimasi]);
+        // LogistikPengiriman::where('no_shipment', $logistik->no_shipment)
+        //     ->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")
+        //     ->update(['estimasi_tiba' => $nextEstimasi]);
     }
 
     /**

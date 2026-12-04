@@ -461,7 +461,10 @@ tbody tr:last-child td{ border-bottom:none; }
 .badge-red{ background:var(--red-light); color:var(--red); }
 
 .empty-row{ text-align:center; color:var(--text-muted); padding:22px 0; }
-
+.tbl-alert th.col-belum,
+.tbl-alert td.col-belum{
+    padding-left:36px;
+}
 /* ================= TABEL ALERT (Planner & PIC) ================= */
 .tbl-alert thead th{ white-space:normal; line-height:1.3; vertical-align:bottom; }
 .tbl-alert thead th small{ font-weight:500; text-transform:none; letter-spacing:0; color:var(--text-muted); }
@@ -876,26 +879,33 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
             <h3>👤 Summary Planner</h3>
             <div class="table-scroll">
             <table class="tbl-alert">
-                <thead>
-                    <tr>
-                        <th>Planner</th>
-                        <th class="num">Jumlah</th>
-                        <th class="num">Belum Isi No Shipment</th>
-                        <th class="num">On Time</th>
-                        <th class="num">Delay</th>
-                        <th>Alert per Periode<br><small>keluar gudang terakhir belum diinput</small></th>
-                    </tr>
-                </thead>
+    <thead>
+    <tr>
+        <th>Planner</th>
+        <th class="num">Jumlah</th>
+        <th class="col-belum">Belum Isi Rencana Kirim<br><small>per periode</small></th>
+        <th class="num">On Time</th>
+        <th class="num">Delay</th>
+        <th>Alert per Periode<br><small>keluar gudang terakhir belum diinput</small></th>
+    </tr>
+</thead>
                 <tbody>
                 @forelse($summary_planner as $p)
                     <tr>
                         <td>{{ $p->planner }}</td>
                         <td class="num">{{ number_format($p->total) }}</td>
-                        <td class="num">
-                            <span class="badge {{ $p->total_belum_rencana > 0 ? 'badge-red' : 'badge-green' }}">
-                                {{ number_format($p->total_belum_rencana) }}
-                            </span>
-                        </td>
+<td class="col-belum">
+    <div style="margin-bottom:6px">
+        <span class="badge {{ $p->total_belum_rencana > 0 ? 'badge-red' : 'badge-green' }}">
+            Total: {{ number_format($p->total_belum_rencana) }}
+        </span>
+    </div>
+    @include('gabungan._alert_periode', [
+        'items' => $alert_planner_belum[$p->planner] ?? collect(),
+        'tipe'  => 'planner_belum_rencana',
+        'nama'  => $p->planner,
+    ])
+</td>
                         <td class="num"><span class="badge badge-green">{{ number_format($p->total_ontime) }}</span></td>
                         <td class="num"><span class="badge badge-red">{{ number_format($p->total_delay) }}</span></td>
                         <td>@include('gabungan._alert_periode', [

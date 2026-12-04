@@ -137,6 +137,9 @@ class GabunganController extends Controller
     /** Akhiran kolom gudang: 1=KACS, 2=SENTUL, 3=CCIE, 4=P5, 5=FIFATEX */
     private const GUDANG = ['', '_2', '_3', '_4', '_5'];
 
+    /** Tipe halaman alert yang diterima alertList / alertExport */
+    private const TIPE_ALERT = ['planner', 'planner_belum_rencana', 'monitoring_belum', 'monitoring_sudah'];
+
     private function gcols(string $base): array
     {
         return array_map(fn($s) => $base . $s, self::GUDANG);
@@ -283,6 +286,64 @@ class GabunganController extends Controller
                 SUM(COALESCE(nilai_muatan,0)) AS nilai,
                 COUNT(*)                      AS jml_do
             ")->groupByRaw('sumber, sh, tj');
+    }
+
+    public function export(Request $request)
+    {
+        set_time_limit(0);
+        ini_set('memory_limit', '1G');
+
+        $this->mergeDashboardFilters($request);
+        $this->normalizeRequest($request);
+
+        $n = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
+
+        // tanggal keluar gudang terakhir dari semua gudang
+        $keluarCols = array_map(fn($c) => "COALESCE({$c}, '1000-01-01')", $this->gcols('tanggal_keluar_gudang'));
+        $keluar     = "NULLIF(MAX(GREATEST(" . implode(',', $keluarCols) . ")), '1000-01-01')";
+
+        $q = $this->applyFilter($this->src(), $request)
+            ->selectRaw("
+                sumber,
+                COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)) AS sh,
+                COALESCE(tujuan,'')              AS tj,
+                COUNT(*)                         AS jml_do,
+                MAX(tanggal_shipment)            AS tanggal_shipment,
+                MAX(rencana_kirim)               AS rencana_kirim,
+                MAX(transport_lead_time)         AS lead_time,
+                MAX(planner)                     AS planner,
+                MAX(pic_monitoring)              AS pic_monitoring,
+                MAX(dist_channel)                AS dist_channel,
+                MAX(area)                        AS area,
+                MAX(pulau)                       AS pulau,
+                MAX(mobil)                       AS mobil,
+                SUM({$n('total_do_qty_car')})    AS qty,
+                MAX(kubikasi)                    AS kubikasi,
+                MAX(tonase)                      AS tonase,
+                SUM({$n('total_kubik')})         AS total_kubik,
+                SUM({$n('total_tonase')})        AS total_tonase,
+                MAX(hasil_kubik)                 AS hasil_kubik,
+                MAX(hasil_tonase)                AS hasil_tonase,
+                SUM(COALESCE(nilai_muatan,0))    AS nilai_muatan,
+                MAX(COALESCE(biaya_kirim,0))     AS biaya_kirim,
+                MAX(pengiriman_optimal)          AS pengiriman_optimal,
+                MAX(kategori_ekspedisi)          AS kategori,
+                MAX(ekpedisi)                    AS ekspedisi,
+                MAX(tanggal_dpt_unit)            AS tgl_dapat_unit,
+                {$keluar}                        AS tgl_keluar_gudang,
+                MAX(estimasi_tiba)               AS tgl_estimasi,
+                MAX(tanggal_tiba)                AS tgl_tiba,
+                MAX(sla_tiba)                    AS sla_tiba,
+                MAX(tanggal_bongkar)             AS tgl_bongkar,
+                MAX(sla_bongkar)                 AS sla_bongkar
+            ")
+            ->groupByRaw('sumber, sh, tj')
+            ->orderByRaw('sumber, sh, tj');
+
+        return Excel::download(
+            new \App\Exports\GabunganExport($q),
+            'data_gabungan_' . date('Ymd_His') . '.xlsx'
+        );
     }
 
     /* =====================================================
@@ -753,24 +814,29 @@ class GabunganController extends Controller
         $lastPlanning = "CASE {$whenP} ELSE NULL END";
         $belumIsi     = "NULLIF(TRIM(rencana_kirim), '') IS NULL";
 
+        // Nama planner / PIC diseragamkan (UPPER+TRIM) supaya "Adit" dan "ADIT" jadi satu baris
+        // dan key-nya SAMA dengan key alert (lihat $alertPerPeriode). GROUP BY harus pakai
+        // ekspresinya, bukan alias, karena alias bentrok dengan nama kolom asli.
         $summary_planner = (clone $grouped)->select(
-                'planner',
+                DB::raw('UPPER(TRIM(planner)) AS planner'),
                 DB::raw('COUNT(*) as total'),
                 DB::raw("SUM(CASE WHEN {$belumIsi} THEN 1 ELSE 0 END) as total_belum_rencana"),
                 DB::raw("SUM(CASE WHEN ({$lastPlanning}) IS NOT NULL AND ({$lastTiba}) IS NOT NULL AND DATE({$lastTiba}) <= DATE({$lastPlanning}) THEN 1 ELSE 0 END) as total_ontime"),
                 DB::raw("SUM(CASE WHEN ({$lastPlanning}) IS NOT NULL AND ({$lastTiba}) IS NOT NULL AND DATE({$lastTiba}) > DATE({$lastPlanning}) THEN 1 ELSE 0 END) as total_delay")
             )->whereNotNull('planner')->where('planner', '!=', '')
-            ->groupBy('planner')->orderByDesc('total')->get();
+            ->groupBy(DB::raw('UPPER(TRIM(planner))'))
+            ->orderByDesc('total')->get();
 
         $summary_pic_monitoring = (clone $grouped)->select(
-                'pic_monitoring',
+                DB::raw('UPPER(TRIM(pic_monitoring)) AS pic_monitoring'),
                 DB::raw('COUNT(*) as total'),
                 DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL AND NULLIF(TRIM(estimasi_tiba),'') IS NOT NULL AND TIMESTAMPDIFF(SECOND, TIMESTAMP(DATE(estimasi_tiba)), {$this->tibaDtSql()}) <= 86400 THEN 1 ELSE 0 END) as total_ontime"),
                 DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL AND NULLIF(TRIM(estimasi_tiba),'') IS NOT NULL AND TIMESTAMPDIFF(SECOND, TIMESTAMP(DATE(estimasi_tiba)), {$this->tibaDtSql()}) > 86400 THEN 1 ELSE 0 END) as total_delay"),
                 DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba), '') IS NULL THEN 1 ELSE 0 END) as total_belum_tiba"),
                 DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba), '') IS NULL AND estimasi_tiba IS NOT NULL AND DATE(estimasi_tiba) < CURDATE() THEN 1 ELSE 0 END) as total_lewat_estimasi")
             )->whereNotNull('pic_monitoring')->where('pic_monitoring', '!=', '')
-            ->groupBy('pic_monitoring')->orderByDesc('total')->get();
+            ->groupBy(DB::raw('UPPER(TRIM(pic_monitoring))'))
+            ->orderByDesc('total')->get();
 
         // ---- ALERT per periode_shipment ----
         $empty = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
@@ -780,13 +846,15 @@ class GabunganController extends Controller
         // Hasil = 1 kalau tanggal_keluar_gudang di gudang itu masih kosong.
         // Belum ada gudang terisi sama sekali = keluar gudang pasti belum diinput -> 1.
         $lastKeluarKosong = $this->lastKeluarKosongSql();
+
+        // Key hasil = nama UPPER+TRIM, sama dengan nama di $summary_planner / $summary_pic_monitoring.
         $alertPerPeriode = function (string $kolom, callable $kondisi) use ($grouped) {
             $q = (clone $grouped)
-                ->selectRaw("{$kolom} AS nama, periode_shipment, COUNT(*) AS total")
+                ->selectRaw("UPPER(TRIM({$kolom})) AS nama, periode_shipment, COUNT(*) AS total")
                 ->whereNotNull($kolom)->where($kolom, '!=', '');
 
             return $kondisi($q)
-                ->groupBy($kolom, 'periode_shipment')
+                ->groupBy('nama', 'periode_shipment')
                 ->orderByRaw('RIGHT(periode_shipment, 4), LEFT(periode_shipment, 2)')
                 ->get()
                 ->groupBy('nama');
@@ -794,6 +862,9 @@ class GabunganController extends Controller
 
         // PLANNER: keluar gudang terakhir belum diinput
         $alert_planner = $alertPerPeriode('planner', fn($q) => $q->whereRaw("({$lastKeluarKosong}) = 1"));
+
+        // PLANNER: belum isi rencana kirim (kondisi sama dengan kolom "Belum Isi" di summary_planner)
+        $alert_planner_belum = $alertPerPeriode('planner', fn($q) => $q->whereRaw($belumIsi));
 
         // PIC MONITORING (1): belum input sama sekali (belum keluar gudang & belum ada tgl tiba)
         $alert_pic_belum = $alertPerPeriode('pic_monitoring', fn($q) => $q
@@ -813,7 +884,8 @@ class GabunganController extends Controller
             'ekspedisi', 'label', 'value',
             'planner_ontime', 'planner_delay', 'planner_armada', 'planner_belum_armada',
             'ontime_rate', 'delay_rate', 'armada_rate', 'pending_rate',
-            'summary_monitoring', 'alert_planner', 'alert_pic_belum', 'alert_pic_sudah'
+            'summary_monitoring', 'alert_planner', 'alert_planner_belum',
+            'alert_pic_belum', 'alert_pic_sudah'
         );
     }
 
@@ -1225,15 +1297,16 @@ class GabunganController extends Controller
     /** Query dasar alert (dipakai halaman & export, supaya angkanya sama persis) */
     private function alertQuery(Request $request, string $tipe): array
     {
-        abort_unless(in_array($tipe, ['planner', 'monitoring_belum', 'monitoring_sudah'], true), 404);
+        abort_unless(in_array($tipe, self::TIPE_ALERT, true), 404);
         $this->normalizeRequest($request);
 
         $base    = $this->applyFilter($this->src(), $request);
         $grouped = $this->src()->whereIn('id', $this->groupIdsQuery($base));
 
-        $kolom = $tipe === 'planner' ? 'planner' : 'pic_monitoring';
+        // planner & planner_belum_rencana memfilter kolom planner; sisanya pic_monitoring
+        $kolom = in_array($tipe, ['planner', 'planner_belum_rencana'], true) ? 'planner' : 'pic_monitoring';
         $nama  = (string) $request->input('nama');
-        $q     = $grouped->where($kolom, $nama);
+        $q     = $grouped->where($kolom, $nama);   // collation _ci: "ADIT" juga cocok dengan "Adit"
 
         $periode = (string) $request->input('periode_shipment');
         if ($periode === 'KOSONG') {
@@ -1244,9 +1317,10 @@ class GabunganController extends Controller
 
         $lk = $this->lastKeluarKosongSql();
         match ($tipe) {
-            'planner'          => $q->whereRaw("({$lk}) = 1"),
-            'monitoring_belum' => $q->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")->whereRaw("({$lk}) = 1"),
-            'monitoring_sudah' => $q->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")->whereRaw("({$lk}) = 0"),
+            'planner'               => $q->whereRaw("({$lk}) = 1"),
+            'planner_belum_rencana' => $q->whereRaw("NULLIF(TRIM(rencana_kirim), '') IS NULL"),
+            'monitoring_belum'      => $q->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")->whereRaw("({$lk}) = 1"),
+            'monitoring_sudah'      => $q->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NULL")->whereRaw("({$lk}) = 0"),
         };
 
         $q->orderBy('sumber')->orderBy('no_shipment')->orderBy('tujuan');

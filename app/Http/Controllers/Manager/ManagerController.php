@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Http\Controllers\Manager;
 
 use App\Http\Controllers\Controller;
@@ -11,13 +12,13 @@ use App\Models\LogistikPengirimanPasuruan;
 class ManagerController extends Controller
 {
     private const PULAU_MAP = [
-        'JAWA'       => ['JABODEBEK','BANTEN','JAWA_BARAT','JAWA_TENGAH','JAWA_TIMUR','YOGYAKARTA'],
-        'SUMATERA'   => ['ACEH','SUMATERA_UTARA','SUMATERA_BARAT','RIAU','KEP._RIAU','JAMBI','SUMATERA_SELATAN','BENGKULU','LAMPUNG','KEP._BANGKA_BELITUNG'],
-        'KALIMANTAN' => ['KALIMANTAN_BARAT','KALIMANTAN_TENGAH','KALIMANTAN_SELATAN','KALIMANTAN_TIMUR','KALIMANTAN_UTARA'],
-        'SULAWESI'   => ['SULAWESI_UTARA','SULAWESI_TENGAH','SULAWESI_SELATAN','SULAWESI_TENGGARA','SULAWESI_BARAT','GORONTALO'],
-        'BALI_NUSRA' => ['PROV._BALI','NUSA_TENGGARA_BARAT','NUSA_TENGGARA_TIMUR'],
-        'MALUKU'     => ['PROV._MALUKU','PROV._MALUKU_UTARA'],
-        'PAPUA'      => ['PROV._PAPUA','PAPUA_BARAT','PAPUA_BARAT_DAYA','PAPUA_SELATAN','PAPUA_TENGAH'],
+        'JAWA'       => ['JABODEBEK', 'BANTEN', 'JAWA_BARAT', 'JAWA_TENGAH', 'JAWA_TIMUR', 'YOGYAKARTA'],
+        'SUMATERA'   => ['ACEH', 'SUMATERA_UTARA', 'SUMATERA_BARAT', 'RIAU', 'KEP._RIAU', 'JAMBI', 'SUMATERA_SELATAN', 'BENGKULU', 'LAMPUNG', 'KEP._BANGKA_BELITUNG'],
+        'KALIMANTAN' => ['KALIMANTAN_BARAT', 'KALIMANTAN_TENGAH', 'KALIMANTAN_SELATAN', 'KALIMANTAN_TIMUR', 'KALIMANTAN_UTARA'],
+        'SULAWESI'   => ['SULAWESI_UTARA', 'SULAWESI_TENGAH', 'SULAWESI_SELATAN', 'SULAWESI_TENGGARA', 'SULAWESI_BARAT', 'GORONTALO'],
+        'BALI_NUSRA' => ['PROV._BALI', 'NUSA_TENGGARA_BARAT', 'NUSA_TENGGARA_TIMUR'],
+        'MALUKU'     => ['PROV._MALUKU', 'PROV._MALUKU_UTARA'],
+        'PAPUA'      => ['PROV._PAPUA', 'PAPUA_BARAT', 'PAPUA_BARAT_DAYA', 'PAPUA_SELATAN', 'PAPUA_TENGAH'],
     ];
 
     /** kunci grup Jakarta = no_shipment + tujuan (baris tanpa no_shipment dianggap grup sendiri) */
@@ -31,6 +32,29 @@ class ManagerController extends Controller
     /** lama cache dropdown (detik) */
     private const CACHE_LIST = 3600;
 
+
+    /** default tampilan: periode_shipment mulai dari bulan ini (format YYYY-MM) */
+    private const PERIODE_DEFAULT_MULAI = '2026-11';
+
+    /** default aktif kalau user belum pilih filter periode/tanggal apa pun */
+    private function periodeDefaultAktif(Request $request): bool
+    {
+        return !$request->boolean('semua_periode')
+            && !$request->filled('month')
+            && !$request->filled('year')
+            && !$request->filled('date')
+            && !$request->filled('date_from')
+            && !$request->filled('date_to')
+            && !array_filter((array) $request->input('periode', []), 'strlen');
+    }
+
+    private function whereDefaultPeriode($query, string $kolom)
+    {
+        return $query->whereRaw(
+            "STR_TO_DATE(CONCAT('01-', {$kolom}), '%d-%m-%Y') >= ?",
+            [self::PERIODE_DEFAULT_MULAI . '-01']
+        );
+    }
     /**
      * SATU-SATUNYA daftar gudang Pasuruan.
      * URUTAN = urutan alur mobil. 'key' = suffix key output AJAX.
@@ -93,7 +117,7 @@ class ManagerController extends Controller
             'planner_belum_armada' => $belumArmada,
             'planner_armada'       => 'NOT ' . $belumArmada,
             'sla_delay'            => $f('rencana_kirim') . ' AND ' . $f('tanggal_dpt_unit') . ' AND '
-                                      . implode(' AND ', array_map($e, $tiba3)),
+                . implode(' AND ', array_map($e, $tiba3)),
             'customer_ontime'      => "{$tibaCust} AND DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) <= 0",
             'customer_delay'       => "{$tibaCust} AND DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) > 0",
             'bongkar_ontime'       => "{$bongkar} AND (overstay_days IS NULL OR overstay_days = 0)",
@@ -119,13 +143,15 @@ class ManagerController extends Controller
         $groupFlags = (clone $base)->selectRaw(
             'MIN(id) AS id, ' . implode(', ', array_map(
                 fn($k, $c) => "MAX(CASE WHEN {$c} THEN 1 ELSE 0 END) AS f_{$k}",
-                array_keys($flags), $flags
+                array_keys($flags),
+                $flags
             ))
         )->groupByRaw(self::GROUP_KEY);
 
         $c = DB::query()->fromSub($groupFlags, 'g')->selectRaw(
             'COUNT(*) AS total_data, ' . implode(', ', array_map(
-                fn($k) => "COALESCE(SUM(f_{$k}),0) AS {$k}", array_keys($flags)
+                fn($k) => "COALESCE(SUM(f_{$k}),0) AS {$k}",
+                array_keys($flags)
             ))
         )->first();
 
@@ -145,10 +171,10 @@ class ManagerController extends Controller
 
         // ===== dropdown (cache) =====
         $list_dist_channel = Cache::remember('mgr.dist_channel', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman')
-                ->select('dist_channel')
-                ->whereNotNull('dist_channel')
-                ->distinct()->orderBy('dist_channel')->get());
+        DB::table('logistik_pengiriman')
+            ->select('dist_channel')
+            ->whereNotNull('dist_channel')
+            ->distinct()->orderBy('dist_channel')->get());
 
         $list_area = Cache::remember('mgr.area', self::CACHE_LIST, fn() => $this->getArea());
 
@@ -328,9 +354,9 @@ class ManagerController extends Controller
         $list_area = Cache::remember('mgr.area', self::CACHE_LIST, fn() => $this->getArea());
 
         $list_dist_channel = Cache::remember('mgr.dist_channel', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman')
-                ->select('dist_channel')->whereNotNull('dist_channel')
-                ->distinct()->orderBy('dist_channel')->get());
+        DB::table('logistik_pengiriman')
+            ->select('dist_channel')->whereNotNull('dist_channel')
+            ->distinct()->orderBy('dist_channel')->get());
 
         return view('manager.sla_delay', [
             'title'             => 'SLA DELAY',
@@ -347,9 +373,9 @@ class ManagerController extends Controller
             ->whereRaw("TRIM(rencana_kirim) <> ''")
             ->whereNotNull('tanggal_dpt_unit')
             ->whereRaw("TRIM(tanggal_dpt_unit) <> ''")
-            ->where(fn ($q) => $q->whereNull('tanggal_tiba_gudang')->orWhere('tanggal_tiba_gudang', ''))
-            ->where(fn ($q) => $q->whereNull('tanggal_tiba_gudang_2')->orWhere('tanggal_tiba_gudang_2', ''))
-            ->where(fn ($q) => $q->whereNull('tanggal_tiba_gudang_3')->orWhere('tanggal_tiba_gudang_3', ''));
+            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang')->orWhere('tanggal_tiba_gudang', ''))
+            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang_2')->orWhere('tanggal_tiba_gudang_2', ''))
+            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang_3')->orWhere('tanggal_tiba_gudang_3', ''));
     }
 
     public function PasuruandataLogistik()
@@ -422,7 +448,7 @@ class ManagerController extends Controller
         $est     = $this->inTransitEstimasiSql();
 
         $base = $this->inTransitQuery();
-        $this->applyFilter($base, $request);
+        $this->applyFilter($base, $request, false);
 
         $pics = array_values(array_filter((array) $request->input('pic_monitoring', []), 'strlen'));
         if (!empty($pics)) {
@@ -469,11 +495,13 @@ class ManagerController extends Controller
         $list->getCollection()->transform(function ($r) use ($todayTs) {
             $keluar = null;
             $asal   = '-';
-            foreach ([
-                ['KACS',   $r->tanggal_keluar_gudang],
-                ['SENTUL', $r->tanggal_keluar_gudang_2],
-                ['CCIE',   $r->tanggal_keluar_gudang_3],
-            ] as [$nama, $tgl]) {
+            foreach (
+                [
+                    ['KACS',   $r->tanggal_keluar_gudang],
+                    ['SENTUL', $r->tanggal_keluar_gudang_2],
+                    ['CCIE',   $r->tanggal_keluar_gudang_3],
+                ] as [$nama, $tgl]
+            ) {
                 if (!empty($tgl)) {
                     $ts = strtotime($tgl);
                     if ($keluar === null || $ts >= $keluar) {
@@ -493,11 +521,22 @@ class ManagerController extends Controller
             $cls   = 'gray';
             if ($estimasi) {
                 $sisa = floor(($estimasi - $todayTs) / 86400);
-                if     ($sisa < 0)  { $alert = 'Pending Tiba H+' . abs($sisa); $cls = 'red'; }
-                elseif ($sisa <= 1) { $alert = 'H-' . $sisa;                    $cls = 'red'; }
-                elseif ($sisa <= 3) { $alert = 'H-' . $sisa;                    $cls = 'orange'; }
-                elseif ($sisa <= 7) { $alert = 'H-' . $sisa;                    $cls = 'blue'; }
-                else                { $alert = 'ON TRACK';                      $cls = 'green'; }
+                if ($sisa < 0) {
+                    $alert = 'Pending Tiba H+' . abs($sisa);
+                    $cls = 'red';
+                } elseif ($sisa <= 1) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'red';
+                } elseif ($sisa <= 3) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'orange';
+                } elseif ($sisa <= 7) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'blue';
+                } else {
+                    $alert = 'ON TRACK';
+                    $cls = 'green';
+                }
             }
 
             $r->gudang_asal    = $asal;
@@ -511,12 +550,12 @@ class ManagerController extends Controller
         });
 
         $areaList = Cache::remember('mgr.area_list', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman')
-                ->whereNotNull('area')->distinct()->orderBy('area')->pluck('area'));
+        DB::table('logistik_pengiriman')
+            ->whereNotNull('area')->distinct()->orderBy('area')->pluck('area'));
 
         $picList = Cache::remember('mgr.pic_list', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman')
-                ->whereNotNull('pic_monitoring')->distinct()->orderBy('pic_monitoring')->pluck('pic_monitoring'));
+        DB::table('logistik_pengiriman')
+            ->whereNotNull('pic_monitoring')->distinct()->orderBy('pic_monitoring')->pluck('pic_monitoring'));
 
         $formRoute = route('manager.intransit');
 
@@ -549,7 +588,7 @@ class ManagerController extends Controller
         };
     }
 
-    private function applyFilter($query, $request)
+    private function applyFilter($query, $request, bool $defaultPeriode = true)
     {
         $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
         if (!empty($areas)) {
@@ -585,6 +624,11 @@ class ManagerController extends Controller
             if ($from) $query->whereDate('tanggal_shipment', '>=', $from);
             if ($to)   $query->whereDate('tanggal_shipment', '<=', $to);
 
+            // default: mulai November kalau user belum pilih filter periode/tanggal
+            if ($defaultPeriode && $this->periodeDefaultAktif($request)) {
+                $this->whereDefaultPeriode($query, 'periode_shipment');
+            }
+
             return $query;
         }
 
@@ -604,7 +648,6 @@ class ManagerController extends Controller
 
         return $query;
     }
-
     private function getArea()
     {
         return DB::table('logistik_pengiriman')
@@ -769,9 +812,9 @@ class ManagerController extends Controller
         $filter = DB::table('logistik_pengiriman')
             ->where(function ($q) {
                 $q->whereNull('rencana_kirim')
-                  ->orWhere('rencana_kirim', '')
-                  ->orWhereNull('tanggal_dpt_unit')
-                  ->orWhere('tanggal_dpt_unit', '');
+                    ->orWhere('rencana_kirim', '')
+                    ->orWhereNull('tanggal_dpt_unit')
+                    ->orWhere('tanggal_dpt_unit', '');
             });
 
         $this->applyFilter($filter, $request);
@@ -791,8 +834,8 @@ class ManagerController extends Controller
         $filter = DB::table('logistik_pengiriman')
             ->where(function ($q) {
                 $q->whereNotNull('tanggal_tiba_gudang')
-                  ->orWhereNotNull('tanggal_tiba_gudang_2')
-                  ->orWhereNotNull('tanggal_tiba_gudang_3');
+                    ->orWhereNotNull('tanggal_tiba_gudang_2')
+                    ->orWhereNotNull('tanggal_tiba_gudang_3');
             });
 
         $this->applyFilter($filter, $request);
@@ -820,7 +863,8 @@ class ManagerController extends Controller
     /** gudang tiba paling awal & keluar paling akhir (nomor slot 1..3) */
     private function tandaiGudangSla($row): void
     {
-        $tiba = []; $keluar = [];
+        $tiba = [];
+        $keluar = [];
         foreach (['' => 1, '_2' => 2, '_3' => 3] as $s => $no) {
             if (!empty($row->{"tanggal_tiba_gudang{$s}"}))   $tiba[$no]   = strtotime($row->{"tanggal_tiba_gudang{$s}"});
             if (!empty($row->{"tanggal_keluar_gudang{$s}"})) $keluar[$no] = strtotime($row->{"tanggal_keluar_gudang{$s}"});
@@ -966,8 +1010,14 @@ class ManagerController extends Controller
         return array_keys(self::GUDANG_PASURUAN);
     }
 
-    private function sqlFilled(string $c): string { return "NULLIF(TRIM({$c}), '') IS NOT NULL"; }
-    private function sqlEmpty(string $c): string  { return "NULLIF(TRIM({$c}), '') IS NULL"; }
+    private function sqlFilled(string $c): string
+    {
+        return "NULLIF(TRIM({$c}), '') IS NOT NULL";
+    }
+    private function sqlEmpty(string $c): string
+    {
+        return "NULLIF(TRIM({$c}), '') IS NULL";
+    }
 
     private function sqlAnyFilled(string $field): string
     {
@@ -1045,12 +1095,16 @@ class ManagerController extends Controller
     /** [nama gudang asal, timestamp keluar] 1 baris. Seri -> gudang terakhir. */
     private function gudangAsalRow($r): array
     {
-        $asal = '-'; $ts = null;
+        $asal = '-';
+        $ts = null;
         foreach (self::GUDANG_PASURUAN as $nama => $g) {
             $v = $r->{$g['keluar']} ?? null;
             if (!empty($v)) {
                 $t = strtotime($v);
-                if ($ts === null || $t >= $ts) { $ts = $t; $asal = $nama; }
+                if ($ts === null || $t >= $ts) {
+                    $ts = $t;
+                    $asal = $nama;
+                }
             }
         }
         return [$asal, $ts];
@@ -1138,15 +1192,16 @@ class ManagerController extends Controller
     private function listAreaPasuruan()
     {
         return Cache::remember('mgr.pas.area_list', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman_pasuruan')
-                ->select('area_pasuruan as area')
-                ->whereNotNull('area_pasuruan')
-                ->where('area_pasuruan', '!=', '')
-                ->distinct()->orderBy('area_pasuruan')->get());
+        DB::table('logistik_pengiriman_pasuruan')
+            ->select('area_pasuruan as area')
+            ->whereNotNull('area_pasuruan')
+            ->where('area_pasuruan', '!=', '')
+            ->distinct()->orderBy('area_pasuruan')->get());
     }
 
-    private function applyFilterPasuruan($query, $request)
+    private function applyFilterPasuruan($query, $request, bool $defaultPeriode = true)
     {
+
         $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
         if (!empty($areas)) {
             $query->whereIn('area_pasuruan', $areas);
@@ -1164,10 +1219,10 @@ class ManagerController extends Controller
             'create_tgl_pasuruan'        => 'create_tgl_pasuruan',
             default                      => 'periode_shipment_pasuruan',
         };
-$periode = array_values(array_filter((array) $request->input('periode', []), 'strlen'));
-if ($periode && $col === 'periode_shipment_pasuruan') {
-    $query->whereIn('periode_shipment_pasuruan', $periode);
-}
+        $periode = array_values(array_filter((array) $request->input('periode', []), 'strlen'));
+        if ($periode && $col === 'periode_shipment_pasuruan') {
+            $query->whereIn('periode_shipment_pasuruan', $periode);
+        }
         $from = $request->input('date_from');
         $to   = $request->input('date_to');
         if ($from && $to && $from > $to) {
@@ -1189,7 +1244,9 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
             if ($request->filled('date')) $query->whereDate('tanggal_shipment_pasuruan', $request->date);
             if ($from) $query->whereDate('tanggal_shipment_pasuruan', '>=', $from);
             if ($to)   $query->whereDate('tanggal_shipment_pasuruan', '<=', $to);
-
+            if ($defaultPeriode && $this->periodeDefaultAktif($request)) {
+                $this->whereDefaultPeriode($query, 'periode_shipment_pasuruan');
+            }
             return $query;
         }
 
@@ -1197,11 +1254,11 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         if ($from) $query->whereDate($col, '>=', $from);
         if ($to)   $query->whereDate($col, '<=', $to);
 
-       if (preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
-    $query->whereYear($col, $m[1])->whereMonth($col, $m[2]);
-} elseif (ctype_digit($month) && (int) $month >= 1 && (int) $month <= 12) {
-    $query->whereMonth($col, (int) $month);
-}
+        if (preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
+            $query->whereYear($col, $m[1])->whereMonth($col, $m[2]);
+        } elseif (ctype_digit($month) && (int) $month >= 1 && (int) $month <= 12) {
+            $query->whereMonth($col, (int) $month);
+        }
         if (ctype_digit($year)) {
             $query->whereYear($col, $year);
         }
@@ -1219,13 +1276,28 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         }
 
         $params = array_intersect_key($params, array_flip([
-            'tgl_basis', 'date_from', 'date_to', 'date', 'month', 'year',
-            'area', 'dist_channel', 'pulau',
+            'tgl_basis',
+            'date_from',
+            'date_to',
+            'date',
+            'month',
+            'year',
+            'area',
+            'dist_channel',
+            'pulau',
+            'semua_periode',
         ]));
+
+        // dataLogistikPasuruanAjax(), tambahin di $own
+        $own = array_filter(
+            $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area', 'semua_periode']),
+            fn($v) => $v !== null && $v !== '' && $v !== []
+        );
 
         return new Request(array_filter($params, fn($v) => is_scalar($v) || is_array($v)));
     }
 
+    // private function applyFilterPasuruan($query, $request, bool $defaultPeriode = true)
     /**
      * Kondisi tiap KPI Pasuruan dalam bentuk potongan SQL.
      * SATU sumber untuk kartu dashboard (flag) dan halaman list (kpiQueryPasuruan),
@@ -1241,8 +1313,8 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
             'gudang_ontime'  => $this->sqlAnyFilled('tiba'),
             // sudah dapat unit, belum tiba di gudang manapun
             'gudang_delay'   => $this->sqlFilled('rencana_kirim_pasuruan') . ' AND '
-                              . $this->sqlFilled('tanggal_dpt_unit_pasuruan') . ' AND '
-                              . $this->sqlAllEmpty('tiba'),
+                . $this->sqlFilled('tanggal_dpt_unit_pasuruan') . ' AND '
+                . $this->sqlAllEmpty('tiba'),
             'tujuan_ontime'  => "{$tibaCust} AND DATEDIFF(DATE(tanggal_tiba_pasuruan), DATE(estimasi_tiba_pasuruan)) <= 0",
             'tujuan_delay'   => "{$tibaCust} AND DATEDIFF(DATE(tanggal_tiba_pasuruan), DATE(estimasi_tiba_pasuruan)) > 0",
             'bongkar_ontime' => "{$bongkar} AND (overstay_days_pasuruan IS NULL OR overstay_days_pasuruan = 0)",
@@ -1382,23 +1454,25 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         $flags = $this->kpiConditionsPasuruan();
         $flags['in_transit']           = $this->inTransitConditionSqlPasuruan();
         $flags['planner_belum_armada'] = '(' . $this->sqlEmpty('rencana_kirim_pasuruan') . ' OR '
-                                       . $this->sqlEmpty('tanggal_dpt_unit_pasuruan') . ')';
+            . $this->sqlEmpty('tanggal_dpt_unit_pasuruan') . ')';
         $flags['planner_armada']       = 'NOT ' . $flags['planner_belum_armada'];
         $flags['planner_ontime']       = 'rencana_kirim_pasuruan IS NOT NULL AND tanggal_dpt_unit_pasuruan IS NOT NULL '
-                                       . 'AND DATE(tanggal_dpt_unit_pasuruan) <= DATE(rencana_kirim_pasuruan)';
+            . 'AND DATE(tanggal_dpt_unit_pasuruan) <= DATE(rencana_kirim_pasuruan)';
         $flags['planner_delay']        = 'rencana_kirim_pasuruan IS NOT NULL AND tanggal_dpt_unit_pasuruan IS NOT NULL '
-                                       . 'AND DATE(tanggal_dpt_unit_pasuruan) > DATE(rencana_kirim_pasuruan)';
+            . 'AND DATE(tanggal_dpt_unit_pasuruan) > DATE(rencana_kirim_pasuruan)';
 
         $groupFlags = (clone $base)->selectRaw(
             'MIN(id) AS id, ' . implode(', ', array_map(
                 fn($k, $c) => "MAX(CASE WHEN {$c} THEN 1 ELSE 0 END) AS f_{$k}",
-                array_keys($flags), $flags
+                array_keys($flags),
+                $flags
             ))
         )->groupByRaw(self::GROUP_KEY_PASURUAN);
 
         $c = DB::query()->fromSub($groupFlags, 'g')->selectRaw(
             'COUNT(*) AS total_data, ' . implode(', ', array_map(
-                fn($k) => "COALESCE(SUM(f_{$k}),0) AS {$k}", array_keys($flags)
+                fn($k) => "COALESCE(SUM(f_{$k}),0) AS {$k}",
+                array_keys($flags)
             ))
         )->first();
 
@@ -1417,10 +1491,10 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
 
         // ===== dropdown (cache) =====
         $list_dist_channel = Cache::remember('mgr.pas.dist_channel', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman_pasuruan')
-                ->select('dist_channel_pasuruan')
-                ->whereNotNull('dist_channel_pasuruan')
-                ->distinct()->orderBy('dist_channel_pasuruan')->get());
+        DB::table('logistik_pengiriman_pasuruan')
+            ->select('dist_channel_pasuruan')
+            ->whereNotNull('dist_channel_pasuruan')
+            ->distinct()->orderBy('dist_channel_pasuruan')->get());
 
         $list_area = $this->listAreaPasuruan();
 
@@ -1473,18 +1547,31 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
 
         return compact(
             'total_data',
-            'gudang_ontime', 'gudang_delay',
-            'customer_ontime', 'customer_delay',
-            'bongkar_ontime', 'bongkar_delay',
-            'summary_area', 'summary_tujuan',
-            'totalNilaiMuatan', 'totalBiayaKirim',
-            'ekspedisi', 'label', 'value',
-            'planner_ontime', 'planner_delay',
-            'planner_armada', 'planner_belum_armada',
-            'ontime_rate', 'delay_rate',
+            'gudang_ontime',
+            'gudang_delay',
+            'customer_ontime',
+            'customer_delay',
+            'bongkar_ontime',
+            'bongkar_delay',
+            'summary_area',
+            'summary_tujuan',
+            'totalNilaiMuatan',
+            'totalBiayaKirim',
+            'ekspedisi',
+            'label',
+            'value',
+            'planner_ontime',
+            'planner_delay',
+            'planner_armada',
+            'planner_belum_armada',
+            'ontime_rate',
+            'delay_rate',
             'total_in_transit',
-            'armada_rate', 'pending_rate',
-            'summary_monitoring', 'list_dist_channel', 'list_area'
+            'armada_rate',
+            'pending_rate',
+            'summary_monitoring',
+            'list_dist_channel',
+            'list_area'
         );
     }
 
@@ -1499,8 +1586,7 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         $est     = $this->inTransitEstimasiSqlPasuruan();
 
         $base = $this->inTransitQueryPasuruan();
-        $this->applyFilterPasuruan($base, $request);
-
+        $this->applyFilterPasuruan($base, $request, false);
         $pics = array_values(array_filter((array) $request->input('pic_monitoring', []), 'strlen'));
         if ($pics) {
             $base->whereIn('pic_monitoring_pasuruan', $pics);
@@ -1515,10 +1601,16 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         if ($request->filled('q')) {
             $s = trim($request->input('q'));
             $base->where(function ($q) use ($s) {
-                foreach ([
-                    'no_shipment_pasuruan', 'tujuan_pasuruan', 'ekspedisi_pasuruan',
-                    'nama_driver_pasuruan', 'no_pol_pasuruan', 'mobil_pasuruan',
-                ] as $col) {
+                foreach (
+                    [
+                        'no_shipment_pasuruan',
+                        'tujuan_pasuruan',
+                        'ekspedisi_pasuruan',
+                        'nama_driver_pasuruan',
+                        'no_pol_pasuruan',
+                        'mobil_pasuruan',
+                    ] as $col
+                ) {
                     $q->orWhere($col, 'like', "%{$s}%");
                 }
             });
@@ -1557,14 +1649,26 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
                 ? strtotime($r->estimasi_tiba_pasuruan)
                 : ($keluarD ? strtotime("+{$lead} days", $keluarD) : null);
 
-            $alert = '-'; $cls = 'gray';
+            $alert = '-';
+            $cls = 'gray';
             if ($estimasi) {
                 $sisa = floor(($estimasi - $todayTs) / 86400);
-                if     ($sisa < 0)  { $alert = 'Pending Tiba H+' . abs($sisa); $cls = 'red'; }
-                elseif ($sisa <= 1) { $alert = 'H-' . $sisa; $cls = 'red'; }
-                elseif ($sisa <= 3) { $alert = 'H-' . $sisa; $cls = 'orange'; }
-                elseif ($sisa <= 7) { $alert = 'H-' . $sisa; $cls = 'blue'; }
-                else                { $alert = 'ON TRACK';   $cls = 'green'; }
+                if ($sisa < 0) {
+                    $alert = 'Pending Tiba H+' . abs($sisa);
+                    $cls = 'red';
+                } elseif ($sisa <= 1) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'red';
+                } elseif ($sisa <= 3) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'orange';
+                } elseif ($sisa <= 7) {
+                    $alert = 'H-' . $sisa;
+                    $cls = 'blue';
+                } else {
+                    $alert = 'ON TRACK';
+                    $cls = 'green';
+                }
             }
 
             return (object) [
@@ -1588,12 +1692,12 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
         });
 
         $areaList = Cache::remember('mgr.pas.area_plain', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman_pasuruan')
-                ->whereNotNull('area_pasuruan')->distinct()->orderBy('area_pasuruan')->pluck('area_pasuruan'));
+        DB::table('logistik_pengiriman_pasuruan')
+            ->whereNotNull('area_pasuruan')->distinct()->orderBy('area_pasuruan')->pluck('area_pasuruan'));
 
         $picList = Cache::remember('mgr.pas.pic_list', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman_pasuruan')
-                ->whereNotNull('pic_monitoring_pasuruan')->distinct()->orderBy('pic_monitoring_pasuruan')->pluck('pic_monitoring_pasuruan'));
+        DB::table('logistik_pengiriman_pasuruan')
+            ->whereNotNull('pic_monitoring_pasuruan')->distinct()->orderBy('pic_monitoring_pasuruan')->pluck('pic_monitoring_pasuruan'));
 
         return view('monitoring.in_transit', [
             'list'           => $list,
@@ -1623,10 +1727,10 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
             'list'              => $list,
             'list_area'         => $this->listAreaPasuruan(),
             'list_dist_channel' => Cache::remember('mgr.pas.dist_channel_generic', self::CACHE_LIST, fn() =>
-                DB::table('logistik_pengiriman_pasuruan')
-                    ->select('dist_channel_pasuruan as dist_channel')
-                    ->whereNotNull('dist_channel_pasuruan')
-                    ->distinct()->orderBy('dist_channel_pasuruan')->get()),
+            DB::table('logistik_pengiriman_pasuruan')
+                ->select('dist_channel_pasuruan as dist_channel')
+                ->whereNotNull('dist_channel_pasuruan')
+                ->distinct()->orderBy('dist_channel_pasuruan')->get()),
         ]);
     }
 
@@ -1653,39 +1757,39 @@ if ($periode && $col === 'periode_shipment_pasuruan') {
     /* =========================================================================
      *  PASURUAN — DATA LOGISTIK (halaman + AJAX read-only)
      * ========================================================================= */
-public function dataLogistikPasuruan()
-{
-    $planners = $this->cachedListPasuruanManager('planner_pasuruan');
-    $areas    = $this->cachedListPasuruanManager('area_pasuruan');
+    public function dataLogistikPasuruan()
+    {
+        $planners = $this->cachedListPasuruanManager('planner_pasuruan');
+        $areas    = $this->cachedListPasuruanManager('area_pasuruan');
 
-    $periodeList = Cache::remember('manager_pasuruan_list_periode', 3600, function () {
-        return DB::table('logistik_pengiriman_pasuruan')
-            ->select('periode_shipment_pasuruan')
-            ->whereNotNull('periode_shipment_pasuruan')
-            ->where('periode_shipment_pasuruan', '!=', '')
-            ->groupBy('periode_shipment_pasuruan')
-            ->orderByRaw("STR_TO_DATE(CONCAT('01-', periode_shipment_pasuruan), '%d-%m-%Y') DESC")
-            ->pluck('periode_shipment_pasuruan');
-    });
+        $periodeList = Cache::remember('manager_pasuruan_list_periode', 3600, function () {
+            return DB::table('logistik_pengiriman_pasuruan')
+                ->select('periode_shipment_pasuruan')
+                ->whereNotNull('periode_shipment_pasuruan')
+                ->where('periode_shipment_pasuruan', '!=', '')
+                ->groupBy('periode_shipment_pasuruan')
+                ->orderByRaw("STR_TO_DATE(CONCAT('01-', periode_shipment_pasuruan), '%d-%m-%Y') DESC")
+                ->pluck('periode_shipment_pasuruan');
+        });
 
-    return view('manager.data_logistik_pasuruan', compact('planners', 'areas', 'periodeList'));
-}
+        return view('manager.data_logistik_pasuruan', compact('planners', 'areas', 'periodeList'));
+    }
 
     public function dataLogistikPasuruanAjax(Request $request)
     {
-       $query = LogistikPengirimanPasuruan::query();
+        $query = LogistikPengirimanPasuruan::query();
 
-// filter dari link dashboard (referer) sebagai dasar, filter dropdown di halaman menimpanya
-$own = array_filter(
-    $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area']),
-    fn($v) => $v !== null && $v !== '' && $v !== []
-);
-$merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
-$this->applyFilterPasuruan($query, $merged);
+        // filter dari link dashboard (referer) sebagai dasar, filter dropdown di halaman menimpanya
+        $own = array_filter(
+            $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area']),
+            fn($v) => $v !== null && $v !== '' && $v !== []
+        );
+        $merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
+        $this->applyFilterPasuruan($query, $merged);
 
-if ($request->filled('planner')) {
-    $query->where('planner_pasuruan', $request->planner);
-}
+        if ($request->filled('planner')) {
+            $query->where('planner_pasuruan', $request->planner);
+        }
         $areaDrop = array_values(array_filter((array) $request->input('area', []), 'strlen'));
         if ($areaDrop) {
             $query->whereIn('area_pasuruan', $areaDrop);
@@ -1696,12 +1800,23 @@ if ($request->filled('planner')) {
         $searchValue = trim((string) $request->input('search.value'));
         if ($searchValue !== '') {
             $query->where(function ($q) use ($searchValue) {
-                foreach ([
-                    'no_shipment_pasuruan', 'tujuan_pasuruan', 'area_pasuruan', 'nama_driver_pasuruan',
-                    'no_pol_pasuruan', 'planner_pasuruan', 'mobil_pasuruan', 'ekspedisi_pasuruan',
-                    'pic_monitoring_pasuruan', 'customer_reference_pasuruan', 'sales_document_pasuruan',
-                    'no_do_pasuruan', 'no_delivery_pasuruan',
-                ] as $col) {
+                foreach (
+                    [
+                        'no_shipment_pasuruan',
+                        'tujuan_pasuruan',
+                        'area_pasuruan',
+                        'nama_driver_pasuruan',
+                        'no_pol_pasuruan',
+                        'planner_pasuruan',
+                        'mobil_pasuruan',
+                        'ekspedisi_pasuruan',
+                        'pic_monitoring_pasuruan',
+                        'customer_reference_pasuruan',
+                        'sales_document_pasuruan',
+                        'no_do_pasuruan',
+                        'no_delivery_pasuruan',
+                    ] as $col
+                ) {
                     $q->orWhere($col, 'like', "%{$searchValue}%");
                 }
             });
@@ -1716,29 +1831,30 @@ if ($request->filled('planner')) {
             ->whereIn('id', $this->groupIdsQueryPasuruan($query));
 
         // sorting: pakai columns[i][name] (whitelist), fallback ke index
-        $indexMap = [
-            0  => 'tanggal_terima_po_pasuruan',
-            1  => 'rencana_kirim_pasuruan',
-            2  => 'transport_lead_time_pasuruan',
-            3  => 'planner_pasuruan',
-            4  => 'no_shipment_pasuruan',
-            6  => 'dist_channel_pasuruan',
-            7  => 'tujuan_pasuruan',
-            8  => 'area_pasuruan',
-            10 => 'mobil_pasuruan',
-            11 => 'total_do_pasuruan',
-            12 => 'nilai_muatan_pasuruan',
-            13 => 'biaya_kirim_pasuruan',
-            16 => 'kubikasi_pasuruan',
-            17 => 'tonase_pasuruan',
-            20 => 'hasil_kubik_pasuruan',
-            21 => 'hasil_tonase_pasuruan',
-            22 => 'pengiriman_optimal_pasuruan',
-            25 => 'ekspedisi_pasuruan',
-            26 => 'tanggal_dpt_unit_pasuruan',
-            35 => 'pic_monitoring_pasuruan',
-            36 => 'nama_kapal_pasuruan',
-        ];
+      $indexMap = [
+    0  => 'tanggal_terima_po_pasuruan',
+    1  => 'rencana_kirim_pasuruan',
+    2  => 'transport_lead_time_pasuruan',
+    3  => 'planner_pasuruan',
+    4  => 'no_shipment_pasuruan',
+    6  => 'dist_channel_pasuruan',
+    7  => 'tujuan_pasuruan',
+    8  => 'area_pasuruan',
+    9  => 'kota_pasuruan',
+    11 => 'mobil_pasuruan',
+    12 => 'total_do_pasuruan',
+    13 => 'nilai_muatan_pasuruan',
+    14 => 'biaya_kirim_pasuruan',
+    17 => 'kubikasi_pasuruan',
+    18 => 'tonase_pasuruan',
+    21 => 'hasil_kubik_pasuruan',
+    22 => 'hasil_tonase_pasuruan',
+    23 => 'pengiriman_optimal_pasuruan',
+    26 => 'ekspedisi_pasuruan',
+    27 => 'tanggal_dpt_unit_pasuruan',
+    36 => 'pic_monitoring_pasuruan',
+    37 => 'nama_kapal_pasuruan',
+];
         $whitelist = array_merge(
             array_values($indexMap),
             $this->gudangCols('planning'),
@@ -1752,10 +1868,10 @@ if ($request->filled('planner')) {
         $orderDir    = strtolower($request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
 
         $query->orderBy($orderColumn, $orderDir)
-              ->orderByRaw('CAST(no_shipment_pasuruan AS UNSIGNED) ASC')
-              ->orderBy('no_shipment_pasuruan')
-              ->orderBy('tujuan_pasuruan')
-              ->orderBy('id');
+            ->orderByRaw('CAST(no_shipment_pasuruan AS UNSIGNED) ASC')
+            ->orderBy('no_shipment_pasuruan')
+            ->orderBy('tujuan_pasuruan')
+            ->orderBy('id');
 
         $start  = max(0, (int) $request->input('start', 0));
         $length = (int) $request->input('length', 25);
@@ -1808,8 +1924,8 @@ if ($request->filled('planner')) {
             $nilai = (float) $r->nilai_muatan_pasuruan;
             $biaya = (float) $r->biaya_kirim_pasuruan;
             $cr    = $nilai > 0 ? ($biaya / $nilai) * 100 : 0;
-            $fmt   = fn($v) => $this->fmtDatePasuruanManager($v);
-
+        $fmt      = fn($v) => $this->fmtDatePasuruanManager($v);
+$estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
             $cs = $crShipment[$r->no_shipment_pasuruan] ?? null;
             $crShipmentVal = ($cs && $cs['muatan'] > 0)
                 ? ($cs['biaya'] / $cs['muatan']) * 100
@@ -1825,12 +1941,13 @@ if ($request->filled('planner')) {
                 'dist_channel_badge'       => $this->badgeDistChannelPasuruanManager($r->dist_channel_pasuruan),
                 'tujuan_html'              => $r->no_shipment_pasuruan
                     ? '<a href="#" class="btn-tujuan" data-shipment="' . e($r->no_shipment_pasuruan)
-                        . '" data-tujuan="' . e($r->tujuan_pasuruan) . '">▶ ' . e($r->tujuan_pasuruan)
-                        . ($g && $g->jml_do > 1 ? ' <span class="badge gray">' . $g->jml_do . ' DO</span>' : '')
-                        . '</a>'
+                    . '" data-tujuan="' . e($r->tujuan_pasuruan) . '">▶ ' . e($r->tujuan_pasuruan)
+                    . ($g && $g->jml_do > 1 ? ' <span class="badge gray">' . $g->jml_do . ' DO</span>' : '')
+                    . '</a>'
                     : e($r->tujuan_pasuruan),
-                'area'                     => $r->area_pasuruan,
-                'ketersediaan_unit_badge'  => $this->badgeKetersediaanUnitPasuruanManager($r),
+             'area'                     => $r->area_pasuruan,
+'kota'                     => $r->kota_pasuruan,   // BARU
+'ketersediaan_unit_badge'  => $this->badgeKetersediaanUnitPasuruanManager($r),
                 'mobil'                    => $r->mobil_pasuruan,
                 'total_do'                 => $r->total_do_pasuruan,
                 'nilai_muatan_fmt'         => 'Rp ' . number_format($nilai, 0, ',', '.'),
@@ -1889,10 +2006,15 @@ if ($request->filled('planner')) {
                 'kirim_kontribusi_fmt'     => $r->kirim_kontribusi_pasuruan !== null
                     ? 'Rp ' . number_format((float) $r->kirim_kontribusi_pasuruan, 0, ',', '.') : '-',
                 'pengiriman_optimal_customer_badge' => $this->badgePengirimanOptimalCustomerPasuruanManager($r),
-                'reason_optimal_customer'  => $r->reason_pengiriman_optimal_customer_pasuruan ?: '-',
+                               'reason_optimal_customer'  => $r->reason_pengiriman_optimal_customer_pasuruan ?: '-',
 
-                'biaya_kuli'               => $r->biaya_kuli_pasuruan,
-                'total_biaya_kuli'         => $r->total_biaya_kuli_pasuruan,
+                'biaya_kuli'                  => 'Rp ' . number_format((float) $r->biaya_kuli_pasuruan, 0, ',', '.'),
+                'total_biaya_kuli'            => 'Rp ' . number_format((float) $r->total_biaya_kuli_pasuruan, 0, ',', '.'),
+                'periode_shipment'            => $r->periode_shipment_pasuruan ?: '-',
+                'nama_driver'                 => $r->nama_driver_pasuruan,
+                'no_pol'                      => $r->no_pol_pasuruan,
+                'estimasi_admin_fmt'          => $estAdmin['label'],
+                'status_estimasi_admin_badge' => $estAdmin['badge'],
             ]);
         });
 
@@ -2031,7 +2153,8 @@ if ($request->filled('planner')) {
     private function jamTibaKeBongkarPasuruanManager($tiba, $bongkar): ?float
     {
         if (empty($tiba) || empty($bongkar)) return null;
-        $t = strtotime($tiba); $b = strtotime($bongkar);
+        $t = strtotime($tiba);
+        $b = strtotime($bongkar);
         if (!$t || !$b) return null;
         return max(0, ($b - $t) / 3600);
     }
@@ -2086,6 +2209,30 @@ if ($request->filled('planner')) {
         if ($s === null) return '-';
         return $s <= 0 ? 'H+0' : 'H+' . $s;
     }
+    private function estimasiAdminPasuruanManager($r): array
+{
+    $estimasi = null;
+    if (!empty($r->rencana_kirim_pasuruan) && !empty($r->transport_lead_time_pasuruan)) {
+        $estimasi = \Carbon\Carbon::parse($r->rencana_kirim_pasuruan)
+            ->addDays((int) $r->transport_lead_time_pasuruan);
+    }
+
+    $status = '-';
+    if ($estimasi && !empty($r->tanggal_tiba_pasuruan)) {
+        $status = \Carbon\Carbon::parse($r->tanggal_tiba_pasuruan)->lte($estimasi) ? 'On Time' : 'Delay';
+    } elseif ($estimasi) {
+        $status = now()->startOfDay()->gt($estimasi->copy()->startOfDay()) ? 'Delay' : 'Belum Tiba';
+    }
+
+    $map = ['On Time' => 'green', 'Delay' => 'red', 'Belum Tiba' => 'orange'];
+
+    return [
+        'label' => $estimasi ? $estimasi->format('d-m-Y') : '-',
+        'badge' => isset($map[$status])
+            ? '<span class="badge ' . $map[$status] . '">' . $status . '</span>'
+            : '<span class="badge gray">-</span>',
+    ];
+}
 
     private function badgeSlaDapatMobilPasuruanManager($r): string
     {

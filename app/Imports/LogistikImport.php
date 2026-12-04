@@ -81,6 +81,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         'pengiriman_optimal_customer',
         'reason_optimal_customer',
     ];
+    // kolom yang ditimpa kalau nilai di Excel beda dengan DB; sisanya hanya diisi kalau DB kosong
 
     // kolom yang hanya boleh dari master (kosong = semua boleh dari Excel)
     private const MASTER_TUJUAN_COLUMNS = [];
@@ -105,6 +106,30 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         'YOGYAKARTA'       => 'Emyr',
     ];
 
+    // area => transport_lead_time (hari). Dipakai kalau lead time di master tujuan kosong.
+    // Area yang di data masih 0 sengaja tidak dimasukkan (dianACggap belum diisi).
+    private const AREA_LEAD_TIME = [
+        'ACEH'                 => 5,
+        'BANTEN'               => 1,
+        'BENGKULU'             => 3,
+        'JABODEBEK'            => 1,
+        'JABODETABEK'          => 1,   // penulisan lain di Excel (dipakai juga di applyJabodetabekPicRule)
+        'JAMBI'                => 3,
+        'JAWA_BARAT'           => 1,
+        'JAWA_TENGAH'          => 2,
+        'JAWA_TIMUR'           => 3,
+        'KALIMANTAN_BARAT'     => 6,
+        'KEP._BANGKA_BELITUNG' => 3,
+        'KEP._RIAU'            => 6,
+        'LAMPUNG'              => 2,
+        'RIAU'                 => 3,
+        'SULAWESI_SELATAN'     => 6,
+        'SULAWESI_UTARA'       => 14,
+        'SUMATERA_BARAT'       => 3,
+        'SUMATERA_SELATAN'     => 2,
+        'SUMATERA_UTARA'       => 5,
+        'YOGYAKARTA'           => 2,
+    ];
     // nama PIC lama (huruf kecil) => nama baru
     private const PIC_RENAME = [
         'asti' => 'Emyr',
@@ -133,7 +158,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         'reason_waktu_tiba'      => 'reason_tiba',
         'reason_waktu_bongkar'   => 'reason_bongkar',
         'nilai_muatan_rp'        => 'nilai_muatan',
-        'biaya_kirim_rp'         => 'biaya_kirim',  
+        'biaya_kirim_rp'         => 'biaya_kirim',
         'nopol'                  => 'no_pol',
         'via'                    => 'via_kirim',
         'kode_planner'           => 'code_planner',
@@ -272,19 +297,24 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
     {
         return array_values(array_map(function ($c) {
             $alasan = [];
+            $multi  = count($c['sales_document']) > 1;
 
             if (!empty($c['do_baru'])) {
                 $alasan[] = 'DO baru ditambah: ' . implode(', ', $c['do_baru']);
             }
 
-            foreach ($c['kolom'] as $col => $pair) {
-                [$old, $new] = $pair;
-                $o = ($old === null || trim((string) $old) === '') ? 'kosong' : (string) $old;
-                $alasan[] = $col . ' (' . $o . ' → ' . (string) $new . ')';
+            foreach ($c['kolom'] as $d) {
+                $o = ($d['old'] === null || trim((string) $d['old']) === '') ? 'kosong' : (string) $d['old'];
+                $prefix = ($multi && !empty($d['sales_document'])) ? '[SO ' . $d['sales_document'] . '] ' : '';
+                $alasan[] = $prefix . $d['col'] . ' (' . $o . ' → ' . (string) $d['new'] . ')';
             }
 
-            $c['alasan'] = $alasan;
-            return $c;
+            return [
+                'no_shipment'    => $c['no_shipment'],
+                'tujuan'         => $c['tujuan'],
+                'sales_document' => implode(', ', $c['sales_document']),
+                'alasan'         => $alasan,
+            ];
         }, $this->changeLog));
     }
 
@@ -328,10 +358,12 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
 
         foreach (DB::select('SHOW COLUMNS FROM `' . self::TABLE . '`') as $c) {
             $this->allColumns[] = $c->Field;
-            if (stripos((string) $c->Extra, 'STORED GENERATED') !== false
-    || stripos((string) $c->Extra, 'VIRTUAL GENERATED') !== false) {
-    continue;   // kolom otomatis MySQL, jangan diisi
-}
+            if (
+                stripos((string) $c->Extra, 'STORED GENERATED') !== false
+                || stripos((string) $c->Extra, 'VIRTUAL GENERATED') !== false
+            ) {
+                continue;   // kolom otomatis MySQL, jangan diisi
+            }
 
             if (!in_array($c->Field, self::SKIP_COLUMNS, true)) {
                 $this->dbColumns[$c->Field] = strtolower($c->Type);
@@ -590,7 +622,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
                     unset($this->shipCache[$noShipment]);
                     $this->save($noShipment, $tujuan, $noDo, $attrs);
                 } else {
-                    $this->queueInsert($noShipment, $tujuan, $noDo, $attrs);
+                    $this->logChange($noShipment, $tujuan, 'do_baru', $noDo, [], $attrs['sales_document'] ?? null);
                 }
                 $this->tDb += microtime(true) - $t;
 
@@ -685,22 +717,43 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         }
     }
 
-    private function logChange(string $sh, string $tj, string $type, ?string $noDo = null, array $cols = []): void
-    {
+    private function logChange(
+        string $sh,
+        string $tj,
+        string $type,
+        ?string $noDo = null,
+        array $cols = [],
+        ?string $salesDoc = null
+    ): void {
         $k = mb_strtolower(trim($sh)) . '|' . mb_strtolower(trim($tj));
 
         $this->changeLog[$k] ??= [
-            'no_shipment' => $sh,
-            'tujuan'      => $tj,
-            'do_baru'     => [],
-            'kolom'       => [],
+            'no_shipment'    => $sh,
+            'tujuan'         => $tj,
+            'sales_document' => [],
+            'do_baru'        => [],
+            'kolom'          => [],
         ];
+
+        if (
+            $salesDoc !== null && $salesDoc !== ''
+            && !in_array($salesDoc, $this->changeLog[$k]['sales_document'], true)
+        ) {
+            $this->changeLog[$k]['sales_document'][] = $salesDoc;
+        }
 
         if ($type === 'do_baru') {
             $this->changeLog[$k]['do_baru'][] = $noDo ?? '(tanpa No DO)';
         }
+
         foreach ($cols as $c => $pair) {
-            $this->changeLog[$k]['kolom'][$c] = $pair;
+            $this->changeLog[$k]['kolom'][] = [
+                'sales_document' => $salesDoc,
+                'no_do'          => $noDo,
+                'col'            => $c,
+                'old'            => $pair[0],
+                'new'            => $pair[1],
+            ];
         }
     }
 
@@ -857,7 +910,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
             DB::table(self::TABLE)->where('id', $existingId)->update($attrs);
             $this->shipCache[$noShipment][$idx] = array_merge($existing, $attrs);
 
-            $this->logChange($noShipment, $tujuan, 'update', $noDo, $changed);
+            $this->logChange($noShipment, $tujuan, 'update', $noDo, $changed, $attrs['sales_document'] ?? ($existing['sales_document'] ?? null));
             $this->countDate('diperbarui', $tglShip);
             $this->updated++;
             return;
@@ -877,7 +930,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
             || ($this->shipHadRows[$noShipment] ?? false);
 
         if ($shipmentLama) {
-            $this->logChange($noShipment, $tujuan, 'do_baru', $noDo);
+            $this->logChange($noShipment, $tujuan, 'do_baru', $noDo, [], $attrs['sales_document'] ?? null);
         }
 
         $this->countDate('baru', $tglShip);
@@ -1057,7 +1110,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         $kota                = $this->cleanText($row['kota']  ?? null) ?? $this->cleanText($customerData->kota  ?? null);
         $pulau               = $this->cleanText($row['pulau'] ?? null) ?? $this->cleanText($customerData->pulau ?? null);
         $biayaKuli           = $customerData->biaya_kuli ?? null;
-        $transport_lead_time = $customerData->transport_lead_time ?? null;
+        $transport_lead_time = $this->fixLeadTime($customerData->transport_lead_time ?? null, $area);
         $picMonitoring       = $this->fixPic($picMonitoring, $area);
 
         // ================= MONITORING =================
@@ -1285,6 +1338,17 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         }
         return true;
     }
+    /** lead time kosong -> isi dari area */
+    private function fixLeadTime($leadTime, ?string $area)
+    {
+        if ($leadTime !== null && $leadTime !== '' && is_numeric($leadTime)) {
+            return $leadTime;
+        }
+
+        $key = str_replace(' ', '_', strtoupper(trim((string) $area)));
+
+        return self::AREA_LEAD_TIME[$key] ?? null;
+    }
 
     /** PIC kosong -> isi dari area; nama lama diganti (Asti -> Emyr) */
     private function fixPic(?string $pic, ?string $area): ?string
@@ -1297,6 +1361,60 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
 
         return $pic !== null ? (self::PIC_RENAME[strtolower($pic)] ?? $pic) : null;
     }
+
+    private function leadTimeArea(?string $area, $fallback = null): ?int
+{
+    $key = strtoupper(str_replace(' ', '_', trim((string) $area)));
+    if (isset(self::AREA_LEAD_TIME[$key])) return self::AREA_LEAD_TIME[$key];
+    return is_numeric($fallback) ? (int) $fallback : null;
+}
+
+private function hitungEstimasiShipments(array $shipments): void
+{
+    foreach ($shipments as $noShipment) {
+        $rows = DB::table(self::TABLE)->where('no_shipment', $noShipment)->get();
+        if ($rows->isEmpty()) continue;
+
+        $acuan = $rows->flatMap(fn($r) => [
+                $r->tanggal_keluar_gudang, $r->tanggal_keluar_gudang_2, $r->tanggal_keluar_gudang_3,
+            ])->filter()->max()
+            ?: $rows->pluck('tanggal_dpt_unit')->filter()->max()
+            ?: $rows->pluck('rencana_kirim')->filter()->max()
+            ?: $rows->pluck('tanggal_naik_logistik')->filter()->max();
+
+        $drops = $rows->groupBy(fn($r) => (string) ($r->tujuan ?? ''))
+            ->map(function ($g) {
+                $first = $g->sortBy('id')->first();
+                $urut  = $g->pluck('act_urutan_bongkar')->filter(fn($v) => is_numeric($v))->min();
+                return (object) [
+                    'tujuan' => (string) ($first->tujuan ?? ''),
+                    'urutan' => $urut ?? PHP_INT_MAX,
+                    'lead'   => $this->leadTimeArea($first->area, $first->transport_lead_time),
+                    'id'     => $first->id,
+                ];
+            })
+            ->sortBy([['urutan', 'asc'], ['lead', 'asc'], ['id', 'asc']])
+            ->values();
+
+        foreach ($drops as $i => $d) {
+            $lead     = $d->lead === null ? null : $d->lead + $i;
+            $estimasi = ($acuan && $lead !== null)
+                ? date('Y-m-d', strtotime("+{$lead} days", strtotime($acuan)))
+                : null;
+
+            DB::table(self::TABLE)
+                ->where('no_shipment', $noShipment)
+                ->whereRaw("COALESCE(tujuan,'') = ?", [$d->tujuan])
+                ->update(['estimasi_tiba' => $estimasi]);
+        }
+
+        DB::table(self::TABLE)
+            ->where('no_shipment', $noShipment)
+            ->whereRaw("NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL")
+            ->whereNotNull('estimasi_tiba')
+            ->update(['sla_tiba' => DB::raw("CASE WHEN DATE(tanggal_tiba) <= DATE(estimasi_tiba) THEN 'On Time' ELSE 'Delay' END")]);
+    }
+}
 
     private function blank($value): bool
     {
@@ -1646,8 +1764,9 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
                     $this->fillShipmentGaps($shipments);
                     $this->fillAreaAndPlannerGaps($shipments);
                     $this->fillMasterGapsFromSiblings($shipments);
-                    $this->applyJabodetabekPicRule($shipments);
-                    $this->recalcShipments($shipments);
+                   $this->applyJabodetabekPicRule($shipments);
+$this->recalcShipments($shipments);
+$this->hitungEstimasiShipments($shipments);   // BARU
                 } catch (\Throwable $e) {
                     logger()->error('LOGISTIK IMPORT AFTER-IMPORT GAGAL', [
                         'error' => $e->getMessage(),

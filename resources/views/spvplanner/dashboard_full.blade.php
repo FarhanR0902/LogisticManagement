@@ -1081,11 +1081,25 @@ tbody tr:last-child td{ border-bottom:none; }
             <tr>
                 <td>{{ $p->planner }}</td>
                 <td class="num">{{ number_format($p->total) }}</td>
-                <td class="num">
-                    <span class="badge {{ $p->total_belum_shipment > 0 ? 'badge-red' : 'badge-green' }}">
-                        {{ number_format($p->total_belum_shipment) }}
-                    </span>
-                </td>
+             @php
+    $bulan = ['01'=>'Jan','02'=>'Feb','03'=>'Mar','04'=>'Apr','05'=>'Mei','06'=>'Jun',
+              '07'=>'Jul','08'=>'Agu','09'=>'Sep','10'=>'Okt','11'=>'Nov','12'=>'Des'];
+    $bp = $belum_per_periode[strtoupper(trim($p->planner))] ?? collect();
+@endphp
+<td class="num">
+  <span class="badge {{ $p->total_belum_shipment > 0 ? 'badge-red' : 'badge-green' }}">
+      {{ number_format($p->total_belum_shipment) }}
+  </span>
+  @foreach($bp->sortBy('periode') as $b)
+    @php
+      $label = $b->periode === 'KOSONG'
+          ? 'Tanpa periode'
+          : ($bulan[substr($b->periode,0,2)] ?? '') . ' ' . substr($b->periode,3,4);
+    @endphp
+    <a href="{{ url('/manager/gabungan/alert/planner') }}?jenis=belum_isi&nama={{ urlencode($p->planner) }}&periode_shipment={{ $b->periode }}"
+       class="badge badge-red">⚠️ {{ $label }}: {{ number_format($b->total) }}</a>
+  @endforeach
+</td>
                 <td class="num"><span class="badge badge-green">{{ number_format($p->total_ontime) }}</span></td>
                 <td class="num"><span class="badge badge-red">{{ number_format($p->total_delay) }}</span></td>
             </tr>

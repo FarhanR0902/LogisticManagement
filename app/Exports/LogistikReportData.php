@@ -60,20 +60,69 @@ class LogistikReportData extends LogistikExportFull implements WithEvents, WithT
     public bool $ringan = false;
 
     private const KOLOM_INTI = [
-        'tanggal_shipment', 'periode_shipment', 'no_shipment', 'tujuan', 'area', 'pulau', 'dist_channel',
-        'planner', 'pic_monitoring', 'kategori_ekspedisi', 'ekpedisi', 'mobil', 'nama_driver', 'no_pol',
-        'route', 'via_kirim', 'transport_lead_time', 'total_do_qty_car',
-        'nilai_muatan', 'biaya_kirim', 'kirim_kontribusi', 'cr',
-        'kubikasi', 'tonase', 'total_kubik', 'total_tonase', 'hasil_kubik', 'hasil_tonase', 'pengiriman_optimal',
-        'tanggal_naik_logistik', 'rencana_kirim', 'tanggal_dpt_unit',
-        'planning_loading', 'tanggal_tiba_gudang', 'tanggal_keluar_gudang',
-        'planning_loading_2', 'tanggal_tiba_gudang_2', 'tanggal_keluar_gudang_2',
-        'planning_loading_3', 'tanggal_tiba_gudang_3', 'tanggal_keluar_gudang_3',
-        'planning_loading_4', 'tanggal_tiba_gudang_4', 'tanggal_keluar_gudang_4',
-        'planning_loading_5', 'tanggal_tiba_gudang_5', 'tanggal_keluar_gudang_5',
-        'estimasi_tiba', 'tanggal_tiba', 'waktu_tiba', 'tanggal_bongkar', 'waktu_bongkar',
-        'sla_tiba', 'sla_bongkar', 'status_akhir', 'monitoring_alert', 'overstay_days',
-        'reason_tiba', 'reason_bongkar', 'remarks', 'selisih_qty', 'qty_monitoring', 'remarks_qty',
+        'tanggal_shipment',
+        'periode_shipment',
+        'no_shipment',
+        'tujuan',
+        'area',
+        'pulau',
+        'dist_channel',
+        'planner',
+        'pic_monitoring',
+        'kategori_ekspedisi',
+        'ekpedisi',
+        'mobil',
+        'nama_driver',
+        'no_pol',
+        'route',
+        'via_kirim',
+        'transport_lead_time',
+        'total_do_qty_car',
+        'nilai_muatan',
+        'biaya_kirim',
+        'kirim_kontribusi',
+        'cr',
+        'kubikasi',
+        'tonase',
+        'total_kubik',
+        'total_tonase',
+        'hasil_kubik',
+        'hasil_tonase',
+        'pengiriman_optimal',
+        'tanggal_naik_logistik',
+        'rencana_kirim',
+        'tanggal_dpt_unit',
+        'planning_loading',
+        'tanggal_tiba_gudang',
+        'tanggal_keluar_gudang',
+        'planning_loading_2',
+        'tanggal_tiba_gudang_2',
+        'tanggal_keluar_gudang_2',
+        'planning_loading_3',
+        'tanggal_tiba_gudang_3',
+        'tanggal_keluar_gudang_3',
+        'planning_loading_4',
+        'tanggal_tiba_gudang_4',
+        'tanggal_keluar_gudang_4',
+        'planning_loading_5',
+        'tanggal_tiba_gudang_5',
+        'tanggal_keluar_gudang_5',
+        'estimasi_tiba',
+        'tanggal_tiba',
+        'waktu_tiba',
+        'tanggal_bongkar',
+        'waktu_bongkar',
+        'sla_tiba',
+        'sla_bongkar',
+        'status_akhir',
+        'monitoring_alert',
+        'overstay_days',
+        'reason_tiba',
+        'reason_bongkar',
+        'remarks',
+        'selisih_qty',
+        'qty_monitoring',
+        'remarks_qty',
     ];
 
     private ?array $extraCols = null;
@@ -138,9 +187,9 @@ class LogistikReportData extends LogistikExportFull implements WithEvents, WithT
             ['Bulan Shipment', 'raw', fn($r) => ($t = strtotime((string) ($r->tanggal_shipment ?? '')))
                 ? date('m', $t) . ' ' . $bln[(int) date('n', $t)] : 'Tanpa Tanggal'],
         ];
-// lalu diurutkan & diberi label seperti tabel web
-$base = $this->urutWeb($base);
-$base = $this->sumberDiDepan($base);   // <-- BARU: Sumber paling depan
+        // lalu diurutkan & diberi label seperti tabel web
+        $base = $this->urutWeb($base);
+        $base = $this->sumberDiDepan($base);   // <-- BARU: Sumber paling depan
         return $this->extraCols = array_merge($base, $extra, $this->rankColumns());
     }
 

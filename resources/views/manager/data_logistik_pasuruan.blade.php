@@ -184,8 +184,9 @@
         <th>Update Posisi Mobil</th>
         <th>Dist Channel</th>
         <th>Tujuan</th>
-        <th>Area</th>
-        <th>Ketersediaan Unit</th>
+      <th>Area</th>
+<th>Kota</th>          {{-- BARU --}}
+<th>Ketersediaan Unit</th>
         <th>Mobil</th>
         <th>Delivery Quantity</th>
         <th>Nilai Muatan</th>
@@ -243,8 +244,13 @@
         <th>Kirim Kontribusi</th>
         <th>Pengiriman Optimal Customer</th>
         <th>Reason Optimal Customer</th>
-        <th>Biaya Kuli</th>
-        <th>Total Biaya Kuli</th>
+     <th>Biaya Kuli</th>
+<th>Total Biaya Kuli</th>
+<th>Periode Shipment</th>       <!-- BARU -->
+<th>Nama Driver</th>            <!-- BARU -->
+<th>No Pol</th>                 <!-- BARU -->
+<th>Estimasi Admin</th>         <!-- BARU -->
+<th>Ontime/Delay Admin</th>     <!-- BARU -->
     </tr>
 </thead>
                 <tbody>
@@ -363,8 +369,9 @@ $(document).ready(function () {
             { data: 'status_pengiriman_badge' },
             { data: 'dist_channel_badge' },
             { data: 'tujuan_html' },
-            { data: 'area' },
-            { data: 'ketersediaan_unit_badge' },
+           { data: 'area' },
+{ data: 'kota' },                 // BARU
+{ data: 'ketersediaan_unit_badge' },
             { data: 'mobil' },
             { data: 'total_do' },
             { data: 'nilai_muatan_fmt' },
@@ -422,8 +429,13 @@ $(document).ready(function () {
             { data: 'kirim_kontribusi_fmt' },
             { data: 'pengiriman_optimal_customer_badge' },
             { data: 'reason_optimal_customer' },
-            { data: 'biaya_kuli' },
-            { data: 'total_biaya_kuli' }
+{ data: 'biaya_kuli' },
+{ data: 'total_biaya_kuli' },
+{ data: 'periode_shipment' },            // BARU
+{ data: 'nama_driver' },                 // BARU
+{ data: 'no_pol' },                      // BARU
+{ data: 'estimasi_admin_fmt' },          // BARU
+{ data: 'status_estimasi_admin_badge' }  // BARU
         ]
     });
 
@@ -451,7 +463,7 @@ $(document).ready(function () {
                + '<td>' + esc(r.sales_document) + '</td>'
                + '<td>' + esc(r.customer_reference) + '</td>'
                + '<td>' + esc(r.contract_end_date) + '</td>'
-               + '<td>' + esc(r.no_delivery) + '</td>'
+              + '<td>' + esc(r.no_do) + '</td>'
                + '<td>' + esc(r.qty) + '</td>'
                + '<td>' + esc(r.nilai_muatan) + '</td>'
                + '<td>' + esc(r.kirim_kontribusi) + '</td>'

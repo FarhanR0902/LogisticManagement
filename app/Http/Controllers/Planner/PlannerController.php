@@ -41,6 +41,14 @@ class PlannerController extends Controller
         '_4' => 'P5',
         '_5' => 'FIFATEX',
     ];
+        private const AREA_LEAD_TIME = [
+        'ACEH' => 5, 'BANTEN' => 1, 'BENGKULU' => 3, 'JABODEBEK' => 1,
+        'JABODETABEK' => 1, 'JAMBI' => 3, 'JAWA_BARAT' => 1, 'JAWA_TENGAH' => 2,
+        'JAWA_TIMUR' => 3, 'KALIMANTAN_BARAT' => 6, 'KEP._BANGKA_BELITUNG' => 3,
+        'KEP._RIAU' => 6, 'LAMPUNG' => 2, 'RIAU' => 3, 'SULAWESI_SELATAN' => 6,
+        'SULAWESI_UTARA' => 14, 'SUMATERA_BARAT' => 3, 'SUMATERA_SELATAN' => 2,
+        'SUMATERA_UTARA' => 5, 'YOGYAKARTA' => 2,
+    ];
 
     /** Aturan urutan hanya berlaku untuk tanggal_shipment >= ini (null = semua data). */
     private const URUTAN_MULAI = null;   // contoh: '2026-11-01'
@@ -224,6 +232,7 @@ private function totalKey(?string $periode): string
 
         try {
             LogistikPengiriman::create($payload);
+                        $this->hitungEstimasiShipment($payload['no_shipment'] ?? null);
             // LogistikPengiriman::syncRep([$payload['no_shipment'] ?? null]);
         } catch (\Throwable $e) {
             report($e);
@@ -534,19 +543,6 @@ private function totalKey(?string $periode): string
             return $this->gagal($request, $err);
         }
 
-        $gudangInfo = $this->getKeluarGudangInfoRequest($request);
-        $keluar  = $gudangInfo['keluar'];
-        $blocked = $gudangInfo['blocked'];
-        $leadTime = $request->transport_lead_time;
-
-        if (!$blocked && $keluar && $leadTime !== null && $leadTime !== '') {
-            $request->merge(['estimasi_tiba' => date('Y-m-d', strtotime('+' . (int) $leadTime . ' days', $keluar))]);
-        } elseif ($blocked) {
-            $request->merge(['estimasi_tiba' => null]);
-        } else {
-            $request->merge(['estimasi_tiba' => $old->estimasi_tiba]);
-        }
-
         $rumus = $this->hitungSla($request);
 
         $newNoShipment = $request->no_shipment;
@@ -589,6 +585,7 @@ private function totalKey(?string $periode): string
 
                 $this->groupScope($old, $shipment)->update([
                     'pulau'                   => $request->pulau,
+                                        'transport_lead_time'     => $request->transport_lead_time,
                     'reason_optimal'          => $request->reason_optimal ?: null,
                     'reason_optimal_customer' => $request->reason_optimal_customer ?: null,
                     'updated_at'              => now(),
@@ -598,7 +595,10 @@ private function totalKey(?string $periode): string
             report($e);
             return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menyimpan ke database');
         }
-
+                $this->hitungEstimasiShipment($shipment);
+        if ($old->no_shipment && $old->no_shipment !== $shipment) {
+            $this->hitungEstimasiShipment($old->no_shipment);
+        }
         $this->forgetCaches($old->periode_shipment ?? null);
 
         return back()->with('success', 'Data berhasil diperbarui');
@@ -859,6 +859,59 @@ private function totalKey(?string $periode): string
             . ' sampai tanggal keluar gudang terakhir, sebelum mengisi shipment tanggal '
             . date('d-m-Y', strtotime($tglR)) . '.';
     }
+        private function leadTimeArea(?string $area, $fallback = null): ?int
+    {
+        $key = strtoupper(str_replace(' ', '_', trim((string) $area)));
+        if (isset(self::AREA_LEAD_TIME[$key])) return self::AREA_LEAD_TIME[$key];
+        return is_numeric($fallback) ? (int) $fallback : null;
+    }
+
+    public function hitungEstimasiShipment(?string $noShipment): void
+    {
+        if (trim((string) $noShipment) === '') return;
+
+        $rows = DB::table('logistik_pengiriman')->where('no_shipment', $noShipment)->get();
+        if ($rows->isEmpty()) return;
+
+        $suffix = $this->gudangSuffixes();
+
+        $acuan = $rows->flatMap(fn($r) => array_map(fn($s) => $r->{"tanggal_keluar_gudang{$s}"} ?? null, $suffix))
+                ->filter()->max()
+            ?: $rows->pluck('tanggal_dpt_unit')->filter()->max()
+            ?: $rows->pluck('rencana_kirim')->filter()->max()
+            ?: $rows->pluck('tanggal_naik_logistik')->filter()->max();
+
+        $drops = $rows->groupBy(fn($r) => (string) ($r->tujuan ?? ''))
+            ->map(function ($g) {
+                $first = $g->sortBy('id')->first();
+                $urut  = $g->pluck('act_urutan_bongkar')->filter(fn($v) => is_numeric($v))->min();
+                return (object) [
+                    'tujuan' => (string) ($first->tujuan ?? ''),
+                    'urutan' => $urut ?? PHP_INT_MAX,
+                    'lead'   => $this->leadTimeArea($first->area, $first->transport_lead_time),
+                    'id'     => $first->id,
+                ];
+            })
+            ->sortBy([['urutan', 'asc'], ['lead', 'asc'], ['id', 'asc']])
+            ->values();
+
+        foreach ($drops as $i => $d) {
+            $lead     = $d->lead === null ? null : $d->lead + $i;
+            $estimasi = ($acuan && $lead !== null)
+                ? date('Y-m-d', strtotime("+{$lead} days", strtotime($acuan))) : null;
+
+            DB::table('logistik_pengiriman')
+                ->where('no_shipment', $noShipment)
+                ->whereRaw("COALESCE(tujuan,'') = ?", [$d->tujuan])
+                ->update(['estimasi_tiba' => $estimasi]);
+        }
+
+        DB::table('logistik_pengiriman')
+            ->where('no_shipment', $noShipment)
+            ->whereRaw("NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL")
+            ->whereNotNull('estimasi_tiba')
+            ->update(['sla_tiba' => DB::raw("CASE WHEN DATE(tanggal_tiba) <= DATE(estimasi_tiba) THEN 'On Time' ELSE 'Delay' END")]);
+    }
     /** Scope semua DO dalam 1 grup (no_shipment + tujuan) */
     private function groupScope($row, ?string $shipment = null)
     {
@@ -908,7 +961,8 @@ private function totalKey(?string $periode): string
         $updateShipment = array_merge([
             'planner'               => $request->planner,
             'no_shipment'           => $newNoShipment,
-            'estimasi_tiba'         => $request->estimasi_tiba,
+            // 'estimasi_tiba'         => $request->estimasi_tiba,
+                        'estimasi_tiba' => DB::table('logistik_pengiriman')->where('id', $id)->value('estimasi_tiba'),
             'tanggal_naik_logistik' => $request->tanggal_naik_logistik,
             'rencana_kirim'         => $request->rencana_kirim,
             'tanggal_dpt_unit'      => $request->tanggal_dpt_unit,
@@ -919,7 +973,7 @@ private function totalKey(?string $periode): string
             'dist_channel'          => $request->dist_channel,
             'kategori_ekspedisi'    => $request->kategori_ekspedisi,
             'ekpedisi'              => $request->ekpedisi,
-            'transport_lead_time'   => $request->transport_lead_time,
+            // 'transport_lead_time'   => $request->transport_lead_time,
             'nama_driver'           => $request->nama_driver,
             'no_pol'                => $request->no_pol,
             'mobil'                 => $request->mobil,

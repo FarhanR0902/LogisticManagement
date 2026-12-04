@@ -179,6 +179,7 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
 
     // ===== hasil recalc biaya =====
     private int $biayaKirimUpdated = 0;
+    private int $kontribusiRowsUpdated = 0;
     private array $biayaSkipped = [];
     private array $tarifNotFound = [];
     private array $tarifAmbiguous = [];
@@ -204,6 +205,10 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
     {
         return $this->dateNotFound;
     }
+    public function getKontribusiRowsUpdated(): int
+{
+    return $this->kontribusiRowsUpdated;
+}
 
     // ================= GETTERS =================
     public function getQtyUpdated(): int
@@ -526,11 +531,13 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
             $this->touchedShipments[$noShipment] = true;
 
             // biaya 1 mobil (diisi satu baris saja per shipment)
-            $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
-            if ($pool !== null && $pool > 0) {
-                $this->groupBiaya[$noShipment] = $pool;
-            }
-
+         $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
+if ($pool !== null && $pool > 0) {
+    if (isset($this->groupBiaya[$noShipment]) && abs($this->groupBiaya[$noShipment] - $pool) > 0.005) {
+        $this->biayaSkipped[] = "[peringatan] {$noShipment} (nilai kirim_kontribusi berbeda antar baris, dipakai yang terakhir: {$pool})";
+    }
+    $this->groupBiaya[$noShipment] = $pool;
+}
             $tujuan = $this->cleanText($this->pick($row, ['tujuan', 'sold_to_party_name']));
 
             if (empty($tujuan)) {
@@ -935,18 +942,24 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
             array_map('strval', array_keys($this->groupBiaya))
         );
 
-        foreach ($need as $sh) {
-            $pool = (float) DB::table(self::TABLE)
-                ->where($this->c('no_shipment'), $sh)
-                ->select($this->c('tujuan') . ' as tujuan', DB::raw('MAX(COALESCE(' . $this->c('biaya_kirim') . ',0)) AS b'))
-                ->groupBy($this->c('tujuan'))
-                ->get()
-                ->sum('b');
+      foreach ($need as $sh) {
+    $cBk = $this->c('biaya_kirim');
 
-            if ($pool > 0) {
-                $this->distributeBiaya($sh, $pool);
-            }
-        }
+    // cast aman: kolom bisa bertipe varchar
+    $pool = (float) DB::table(self::TABLE)
+        ->where($this->c('no_shipment'), $sh)
+        ->select(
+            $this->c('tujuan') . ' as tujuan',
+            DB::raw("MAX(COALESCE(CAST(NULLIF(TRIM({$cBk}), '') AS DECIMAL(18,4)), 0)) AS b")
+        )
+        ->groupBy($this->c('tujuan'))
+        ->get()
+        ->sum('b');
+
+    if ($pool > 0) {
+        $this->distributeBiaya($sh, $pool);
+    }
+}
     }
 
     private function distributeBiaya(string $sh, float $pool): void
@@ -964,16 +977,19 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
         }
 
         // pengaman: semua tujuan di DB harus ada di Excel, kalau tidak pembagian jadi salah
-        $excel   = $this->shipmentTujuan[$sh] ?? [];
-        $missing = $rows->pluck('tujuan')->unique()
-            ->filter(fn($t) => !isset($excel[strtolower((string) $t)]))
-            ->values()->all();
+        // pengaman hanya berlaku kalau Excel membawa kolom tujuan
+$excel = $this->shipmentTujuan[$sh] ?? null;
 
-        if ($missing) {
-            $this->biayaSkipped[] = $sh . ' (tujuan tidak ada di Excel: ' . implode('; ', array_map('strval', $missing)) . ')';
-            return;
-        }
+if ($excel !== null) {
+    $missing = $rows->pluck('tujuan')->unique()
+        ->filter(fn($t) => !isset($excel[strtolower((string) $t)]))
+        ->values()->all();
 
+    if ($missing) {
+        $this->biayaSkipped[] = $sh . ' (tujuan tidak ada di Excel: ' . implode('; ', array_map('strval', $missing)) . ')';
+        return;
+    }
+}
         $totalKubik = (float) $rows->sum(fn($r) => (float) ($r->total_kubik ?? 0));
         $n          = $rows->count();
 
@@ -993,9 +1009,10 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
             $val   = ($i === $lastIdx) ? round($remaining, 2) : round($pool * $share, 2);
             $remaining -= $val;
 
-            if ($this->hasKirimKontribusi) {
-                DB::table(self::TABLE)->where('id', $r->id)->update([$this->c('kirim_kontribusi') => $val]);
-            }
+         if ($this->hasKirimKontribusi) {
+    DB::table(self::TABLE)->where('id', $r->id)->update([$this->c('kirim_kontribusi') => $val]);
+    $this->kontribusiRowsUpdated++;
+}
 
             $t = (string) $r->tujuan;
             $perTujuan[$t]['sum']   = ($perTujuan[$t]['sum'] ?? 0) + $val;

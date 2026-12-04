@@ -61,6 +61,9 @@ Route::post('/logout', function () {
     request()->session()->regenerateToken();
     return redirect('/login');
 })->name('logout');
+Route::get('/csrf-refresh', function () {
+    return response()->json(['token' => csrf_token()]);
+})->middleware('auth')->name('csrf.refresh');
 /*
 |--------------------------------------------------------------------------
 | EMAIL VERIFICATION
