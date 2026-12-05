@@ -192,6 +192,7 @@ class UserController extends Controller
         'manager' => redirect()->route('gabungan.dashboard'),
             'sales' => redirect()->route('sales.dashboard'),
              'kota_import' => redirect()->route('kota.import.index'), 
+             'principle' => redirect()->route('principle.index'),   // BARU
             'spvplanner' => redirect()->route('spvplanner.dashboard'),
             'spvmonitoring' => redirect()->route('spvmonitoring.dashboard'),
             'developer' => redirect()->route('developer.dashboard'),

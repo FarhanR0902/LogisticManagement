@@ -172,6 +172,7 @@
                         <option value="">-- Pilih Role --</option>
 
                         <option value="planner">Planner</option>
+                        <option value="principle">Principle</option>
 
                         <option value="monitoring">Monitoring</option>
 

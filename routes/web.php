@@ -17,6 +17,7 @@ use App\Http\Controllers\Spv\SpvMonitoringGabunganController;
 use App\Http\Controllers\KpiController;
 use App\Http\Controllers\Spv\TarifPengirimanController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\LogistikController;
 use App\Http\Controllers\Planner\PlannerController;
 // use App\Http\Controllers\Kota\KotaController;
@@ -34,6 +35,7 @@ use App\Http\Controllers\StorageController;
 use App\Http\Controllers\Cmd\CmdController;
 use App\Http\Controllers\Spv\TujuanFilterController;
 use App\Http\Controllers\Sales\SalesController;
+use App\Http\Controllers\LogistikPrincipleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SummaryController;
 
@@ -738,6 +740,13 @@ Route::prefix('developer')->group(function () {
     Route::get('/sales', fn() => redirect()->route('sales.dashboard'))
         ->name('developer.sales');
 });
+
+Route::middleware('throttle:5,1')->group(function () {
+    Route::get('/forgot-password',  [PasswordResetController::class, 'forgotForm'])->name('password.forgot');
+    Route::post('/forgot-password', [PasswordResetController::class, 'verify'])->name('password.verify');
+    Route::get('/reset-password',   [PasswordResetController::class, 'resetForm'])->name('password.reset.form');
+    Route::post('/reset-password',  [PasswordResetController::class, 'reset'])->name('password.reset.update');
+});
 Route::get(
     '/users',
     [UserController::class, 'index']
@@ -1117,6 +1126,17 @@ Route::prefix('kota-import')->name('kota.import.')->group(function () {
     Route::post('/store', [KotaImportController::class, 'import'])->name('store');
     Route::get('/data-ajax', [KotaImportController::class, 'dataAjax'])->name('data.ajax');
     Route::post('/update-alasan-pending', [KotaImportController::class, 'importAlasanPending'])->name('update.alasan.pending');
+});
+Route::middleware(['auth', 'role:principle,developer'])->prefix('principle')->name('principle.')->group(function () {
+    Route::get('/',               [LogistikPrincipleController::class, 'index'])->name('index');
+    Route::get('/dashboard',      [LogistikPrincipleController::class, 'dashboard'])->name('dashboard');
+    Route::get('/dashboard/data', [LogistikPrincipleController::class, 'dashboardData'])->name('dashboard.data');
+    Route::post('/ajax',          [LogistikPrincipleController::class, 'ajax'])->name('ajax');
+    Route::post('/import',        [LogistikPrincipleController::class, 'import'])->name('import');
+    Route::post('/',              [LogistikPrincipleController::class, 'store'])->name('store');
+    Route::put('/{id}',           [LogistikPrincipleController::class, 'update'])->name('update');
+  Route::get('/filter-values', [LogistikPrincipleController::class, 'filterValues'])->name('filter.values');
+    Route::delete('/{id}',        [LogistikPrincipleController::class, 'destroy'])->name('destroy');
 });
 
 

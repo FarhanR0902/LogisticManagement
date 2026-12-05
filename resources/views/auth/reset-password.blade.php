@@ -1,39 +1,37 @@
-<x-guest-layout>
-    <form method="POST" action="{{ route('password.store') }}">
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Reset Password - Sistem Logistik</title>
+    @include('auth.partials.style')
+</head>
+<body>
+
+<div class="box">
+
+    <div class="logo">
+        <img src="https://yt3.ggpht.com/a/AATXAJzSu0_dWz3o0wVQBeVNEvS90WOnkRTh678MpQ=s900-c-k-c0xffffffff-no-rj-mo" alt="Logo">
+        <h3>LOGISTIK TRANSPORT SYSTEM</h3>
+    </div>
+
+    <h2>PASSWORD BARU</h2>
+    <p class="desc">Verifikasi berhasil. Buat password baru kamu (min. 6 karakter).</p>
+
+    @if($errors->any())
+        <p class="error">{{ $errors->first() }}</p>
+    @endif
+
+    <form method="POST" action="{{ route('password.reset.update') }}">
         @csrf
-
-        <!-- Password Reset Token -->
-        <input type="hidden" name="token" value="{{ $request->route('token') }}">
-
-        <!-- Email Address -->
-        <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email', $request->email)" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
-        </div>
-
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
-        </div>
-
-        <!-- Confirm Password -->
-        <div class="mt-4">
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input id="password_confirmation" class="block mt-1 w-full"
-                                type="password"
-                                name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
-        </div>
-
-        <div class="flex items-center justify-end mt-4">
-            <x-primary-button>
-                {{ __('Reset Password') }}
-            </x-primary-button>
-        </div>
+        <input type="password" name="password" placeholder="Password baru" required minlength="6">
+        <input type="password" name="password_confirmation" placeholder="Ulangi password baru" required minlength="6">
+        <button type="submit">SIMPAN PASSWORD</button>
     </form>
-</x-guest-layout>
+
+    <div class="info-akun">
+        <a href="{{ route('password.forgot') }}">&larr; Ulangi verifikasi</a>
+    </div>
+
+</div>
+
+</body>
+</html>

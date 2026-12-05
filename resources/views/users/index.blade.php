@@ -21,6 +21,11 @@ body{
     background:#f3f4f6;
 }
 
+
+.role-principle{
+    background:#0ea5e9;
+}
+
 /* CONTAINER */
 
 .container{

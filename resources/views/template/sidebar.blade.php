@@ -26,7 +26,8 @@ $dashboard_url = match($role) {
 'jess' => route('jess.dashboard'),
 'developer' => route('developer.dashboard'),
 'admin_pasuruan' => route('pasuruan.admin'),
-'kota_import' => route('kota.dashboard'), 
+'kota_import' => route('kota.dashboard'),
+'principle'   => route('principle.index'),   // BARU
 default => url('/dashboard'),
 };
 
@@ -51,7 +52,7 @@ $currentRoute = request()->route()->getName() ?? '';
 
         {{-- ================= DASHBOARD ================= --}}
     {{-- ================= DASHBOARD ================= --}}
-@if(!in_array($role, ['sales', 'manager']))
+@if(!in_array($role, ['sales', 'manager', 'principle']))
 <li>
     <a href="{{ $dashboard_url }}" class="{{ request()->is('dashboard') ? 'active' : '' }}">
         📊 Dashboard
@@ -470,7 +471,15 @@ $currentRoute = request()->route()->getName() ?? '';
 <li><a href="{{ route('sales.bongkar.delay') }}">⏳ Bongkar Delay</a></li>
 
 @endif
-
+{{-- ================= PRINCIPLE ================= --}}
+@if(in_array(auth()->user()->role, ['principle', 'developer']))
+    <a href="{{ route('principle.dashboard') }}" class="{{ request()->routeIs('principle.dashboard') ? 'active' : '' }}">
+        📊 Dashboard Principle
+    </a>
+    <a href="{{ route('principle.index') }}" class="{{ request()->routeIs('principle.index') ? 'active' : '' }}">
+        🚚 Logistik Principle
+    </a>
+@endif
         {{-- ================= PASURUAN ================= --}}
         @if($role === 'admin_pasuruan' || $role === 'developer')
 
