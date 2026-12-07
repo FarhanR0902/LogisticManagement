@@ -135,6 +135,8 @@ Route::prefix('planner')->group(function () {
     Route::get('/import-dates', [PlannerController::class, 'importDates'])->name('planner.importDates');
     Route::get('/planner/alerts', [App\Http\Controllers\Planner\PlannerController::class, 'alerts'])
         ->name('planner.alerts');
+        
+Route::post('/planner/delete-bulk', [PlannerController::class, 'deleteBulk'])->name('planner.delete.bulk');
         // taruh sebelum route planner lain
 Route::get('/planner/pilih-periode', [PlannerController::class, 'pilihPeriode'])->name('planner.periode');
     Route::get('/planner/export-report', [PlannerController::class, 'exportPlannerReport'])

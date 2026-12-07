@@ -1391,12 +1391,14 @@ $totalRecords = Cache::remember(
             $pesanKunci = $this->pesanBlokirBaris($r, $bloker);
             $cols = $this->renderRowColumns($r, $lists);
 
-            if ($pesanKunci) {
-                $cols = array_map(fn($c) => is_string($c)
-                    ? str_replace(['<input ', '<select '], ['<input disabled ', '<select disabled '], $c)
-                    : $c, $cols);
-                $cols[0] .= '<div class="badge red" title="' . e($pesanKunci) . '">🔒 Isi tanggal Shipment Sebelumnya</div>';
-            }
+         if ($pesanKunci) {
+    $last = array_pop($cols);   // kolom Hapus jangan ikut di-disable
+    $cols = array_map(fn($c) => is_string($c)
+        ? str_replace(['<input ', '<select '], ['<input disabled ', '<select disabled '], $c)
+        : $c, $cols);
+    $cols[] = $last;
+    $cols[0] .= '<div class="badge red" title="' . e($pesanKunci) . '">🔒 Isi tanggal Shipment Sebelumnya</div>';
+}
 
             $data[] = $cols;
         }
@@ -1718,8 +1720,12 @@ $totalRecords = Cache::remember(
             // kelengkapan data
             $kelengkapanHtml,
             // hapus
-            '<div class="btn-action"><a href="' . route('planner.delete', $id) . '" class="btn btn-danger btn-sm px-2 d-flex align-items-center gap-1" onclick="return confirm(\'Hapus data ini?\')"><i class="fa-solid fa-trash"></i> Del</a></div>',
-        ];
+          // hapus
+'<div class="btn-action">'
+    . '<input type="checkbox" class="chk-row form-check-input" value="' . $id . '" title="Pilih untuk hapus massal">'
+    . '<a href="' . route('planner.delete', $id) . '" data-id="' . $id . '" class="btn btn-danger btn-sm px-2 d-flex align-items-center gap-1 btn-del-row"><i class="fa-solid fa-trash"></i> Del</a>'
+    . '</div>',
+            ];
     }
 
     /** Filter periode_shipment. '__KOSONG__' = data yang periodenya belum diisi */
@@ -2802,6 +2808,52 @@ private function periodeKey(Request $request): string
 
         return view('planner.belum_armada', compact('logistik'));
     }
+
+public function deleteBulk(Request $request)
+{
+    $ids = array_values(array_unique(array_filter(
+        array_map('intval', (array) $request->input('ids', [])),
+        fn($v) => $v > 0
+    )));
+
+    if (!$ids) {
+        return $this->gagal($request, ['Tidak ada data yang dipilih.']);
+    }
+    if (count($ids) > 200) {
+        return $this->gagal($request, ['Maksimal 200 data sekali hapus.']);
+    }
+
+    // perluas: semua DO dalam grup no_shipment + tujuan yang sama ikut dihapus
+    $semua = collect($ids);
+    foreach (DB::table('logistik_pengiriman')->whereIn('id', $ids)->get(['id', 'no_shipment', 'tujuan']) as $r) {
+        if (trim((string) $r->no_shipment) === '') continue;   // tanpa shipment = berdiri sendiri
+        $semua = $semua->merge(
+            DB::table('logistik_pengiriman')
+                ->where('no_shipment', $r->no_shipment)
+                ->whereRaw("COALESCE(tujuan,'') = ?", [(string) $r->tujuan])
+                ->pluck('id')
+        );
+    }
+    $semua = $semua->unique()->values()->all();
+
+    try {
+        $deleted = DB::transaction(function () use ($semua) {
+            $n = 0;
+            foreach (LogistikPengiriman::whereIn('id', $semua)->get() as $row) {
+                $row->delete();
+                $n++;
+            }
+            return $n;
+        });
+    } catch (\Throwable $e) {
+        report($e);
+        return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menghapus data');
+    }
+
+    $this->forgetCaches();
+
+    return response()->json(['success' => true, 'deleted' => $deleted]);
+}
 
     public function delete($id)
     {

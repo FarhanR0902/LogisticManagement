@@ -130,12 +130,22 @@ foreach ($drops as $i => $d) {
 
     /** no_shipment berawalan ini tidak ditampilkan di halaman Data Monitoring */
 private const SHIPMENT_DIKECUALIKAN = ['45'];
+/** tujuan yang mengandung teks ini tidak ditampilkan di semua halaman monitoring */
+private const TUJUAN_DIKECUALIKAN = ['MACROSENTRA NIAGA BOGA'];
+
+private function kecualikanTujuan($query): void
+{
+    foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
+        $query->whereRaw("UPPER(COALESCE(tujuan,'')) NOT LIKE ?", ['%' . strtoupper($nama) . '%']);
+    }
+}
 
 private function kecualikanShipment($query): void
 {
     foreach (self::SHIPMENT_DIKECUALIKAN as $prefix) {
         $query->whereRaw("COALESCE(TRIM(no_shipment),'') NOT LIKE ?", [$prefix . '%']);
     }
+    $this->kecualikanTujuan($query);   // <-- tambah
 }
 
     /** [planning, tiba, keluar] per gudang */
@@ -641,12 +651,15 @@ private function kecualikanShipment($query): void
     }
 
     /** 1 id wakil (MIN id) per shipment + tujuan dari query yang sudah terfilter */
-    private function groupIdsQuery($query)
-    {
-        return (clone $query)
-            ->select(DB::raw('MIN(id) as id'))
-            ->groupByRaw("COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)), COALESCE(tujuan,'')");
-    }
+   private function groupIdsQuery($query)
+{
+    $q = (clone $query);
+    $this->kecualikanTujuan($q);
+
+    return $q
+        ->select(DB::raw('MIN(id) as id'))
+        ->groupByRaw("COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)), COALESCE(tujuan,'')");
+}
 
     private function countGroups($query): int
     {

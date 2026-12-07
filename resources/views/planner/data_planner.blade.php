@@ -506,7 +506,10 @@
 
             <div class="d-flex align-items-center gap-2">
                 <a href="#" id="btnExport" class="btn btn-success">Export</a>
-
+                <button type="button" id="btnDelSelected" class="btn btn-danger d-none"
+    style="border-radius:8px; padding:10px 16px;">
+    <i class="fa-solid fa-trash"></i> Hapus Terpilih (<span class="n">0</span>)
+</button>
                 <button type="button" id="btnSaveAll"
                     class="btn btn-primary d-flex align-items-center gap-2"
                     style="background:#0284c7; border:none; border-radius:8px; padding:10px 16px;">
@@ -845,7 +848,9 @@
 
                                 <th class="th-default">Shipping Point</th>
                                 <th class="th-system">Kelengkapan Data</th>
-                                <th class="th-default" style="min-width:130px;">Hapus</th>
+                             <th class="th-default" style="min-width:130px;">
+    <input type="checkbox" class="chk-all form-check-input" title="Pilih semua di halaman ini"> Hapus
+</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1130,10 +1135,12 @@
                         $('#dtLoadingOverlay').hide();
                     }
                 },
-                columnDefs: [{
-                    className: "dt-center",
-                    targets: [0, 1, 2, 3, 39, 49, 51, 53, 55, 57, 58, 60, 61, 63, 64, 66, 67, 69, 70, 72]
-                }],
+         columnDefs: [{
+        className: "dt-center",
+        targets: [0, 1, 2, 3, 39, 49, 51, 53, 55, 57, 58, 60, 61, 63, 64, 66, 67, 69, 70, 72]
+    },
+    { orderable: false, targets: -1 }
+],
                 rowCallback: function(row, data, index) {
                     let $row = $(row);
                     let deleteLink = $row.find('a[href*="/planner/delete/"]').attr('href');
@@ -1143,12 +1150,13 @@
                         $row.addClass('autosave-row');
                     }
                 },
-                drawCallback: function() {
-                    jalankanMaskingRupiahModal();
-                    hitungSemuaCostRatioTabel();
-                    updateDateColor();
-                    this.api().columns.adjust();
-                }
+             drawCallback: function() {
+    jalankanMaskingRupiahModal();
+    hitungSemuaCostRatioTabel();
+    updateDateColor();
+    updateDelBtn();   // <-- tambah ini
+    this.api().columns.adjust();
+}
             });
 
             // ========================================================
@@ -1459,7 +1467,7 @@
             }
 
             $(document).on('change input',
-                '#tablePlanner input, #tablePlanner select, #tablePlanner textarea',
+              '#tablePlanner input:not(.chk-row):not(.chk-all), #tablePlanner select, #tablePlanner textarea',
                 function() {
                     markRowDirty($(this));
                 }
@@ -1951,6 +1959,81 @@
                     gudang: kurang
                 };
             }
+
+            // ==========================================================
+// HAPUS (1 atau banyak): filter & halaman tetap
+// ==========================================================
+function updateDelBtn() {
+    const total = $('#tablePlanner .chk-row').length;
+    const n = $('#tablePlanner .chk-row:checked').length;
+    $('#btnDelSelected').toggleClass('d-none', n === 0).find('.n').text(n);
+    $('.chk-all').prop('checked', total > 0 && n === total);
+}
+
+$(document).on('change', '.chk-row', updateDelBtn);
+$(document).on('change', '.chk-all', function() {
+    $('#tablePlanner .chk-row').prop('checked', this.checked);
+    updateDelBtn();
+});
+
+$(document).on('click', '.btn-del-row', function(e) {
+    e.preventDefault();
+    hapusIds([$(this).data('id')]);
+});
+
+$('#btnDelSelected').on('click', function() {
+    const ids = $('#tablePlanner .chk-row:checked').map(function() {
+        return this.value;
+    }).get();
+    if (ids.length) hapusIds(ids);
+});
+
+function hapusIds(ids) {
+    Swal.fire({
+        icon: 'warning',
+        title: ids.length > 1 ? 'Hapus ' + ids.length + ' data?' : 'Hapus data ini?',
+        text: 'Semua rincian DO di shipment + tujuan ini ikut terhapus dan tidak bisa dikembalikan.',   // <-- ganti ini
+        showCancelButton: true,
+        confirmButtonText: 'Ya, hapus',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#dc2626'
+    }).then(function(r) {
+        if (!r.isConfirmed) return;
+
+        $.ajax({
+            url: "{{ route('planner.delete.bulk') }}",
+            type: 'POST',
+            data: { _token: '{{ csrf_token() }}', ids: ids },
+            timeout: 30000
+        }).done(function(res) {
+            ids.forEach(function(id) {
+                dirtyRows.delete(Number(id));
+                dirtyRows.delete(String(id));
+            });
+            updateUnsavedBadge();
+
+            // reload tanpa reset: filter & halaman tetap
+            table.ajax.reload(function() {
+                const i = table.page.info();
+                if (i.page > 0 && table.rows().count() === 0) {
+                    table.page(i.pages - 1).draw('page');
+                }
+            }, false);
+            loadAlertControl();
+            loadImportDates();
+
+            Swal.fire({
+                icon: 'success',
+                title: 'Terhapus',
+                text: (res.deleted || ids.length) + ' data berhasil dihapus.',
+                timer: 1500,
+                showConfirmButton: false
+            });
+        }).fail(function(xhr, st) {
+            popupGagal('Gagal menghapus data', pesanXhr(xhr, st));
+        });
+    });
+}
 
             // ==========================================================
             // SELECT2 di modal Add New Shipment

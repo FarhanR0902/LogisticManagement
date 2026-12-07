@@ -22,7 +22,8 @@ class MonitoringSlicerExport
 {
     private const SUF = ['', '_2', '_3', '_4', '_5'];
     private const FMT_DATE = 'dd-mm-yyyy';
-    private const SHIPMENT_DIKECUALIKAN = ['45'];   // sama dengan controller
+   private const SHIPMENT_DIKECUALIKAN = ['45'];   // sama dengan controller
+private const TUJUAN_DIKECUALIKAN   = ['MACROSENTRA NIAGA BOGA'];   // sama dengan controller
 
     // label => heading kolom Rk di sheet Data (urutan = kolom B.. di Ringkasan)
     public const METRICS = [
@@ -105,9 +106,15 @@ class MonitoringSlicerExport
         $keluar = $this->keluarSql();
 
         // shipment yang tidak ditampilkan di halaman Data Monitoring
-        foreach (self::SHIPMENT_DIKECUALIKAN as $prefix) {
-            $q->whereRaw("COALESCE(TRIM(no_shipment),'') NOT LIKE ?", [$prefix . '%']);
-        }
+      // shipment yang tidak ditampilkan di halaman Data Monitoring
+foreach (self::SHIPMENT_DIKECUALIKAN as $prefix) {
+    $q->whereRaw("COALESCE(TRIM(no_shipment),'') NOT LIKE ?", [$prefix . '%']);
+}
+
+// tujuan yang dikecualikan (cocok sebagian, jadi "PT. ..." / "PT ..." tetap kena)
+foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
+    $q->whereRaw("UPPER(COALESCE(tujuan,'')) NOT LIKE ?", ['%' . strtoupper($nama) . '%']);
+}
 
         if ($v = $this->toList($f['pic_monitoring'] ?? [])) $q->whereIn('pic_monitoring', $v);
         if ($v = $this->toList($f['area'] ?? []))           $q->whereIn('area', $v);

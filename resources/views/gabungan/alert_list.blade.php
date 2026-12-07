@@ -9,20 +9,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alert {{ $nama }}</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <style>
     body{background:#f2f4f9;font-family:'Segoe UI',sans-serif;color:#0f172a;margin:0}
-    .container{margin-left:260px;padding:28px 32px}
+  .wrap{margin-left:260px;width:calc(100% - 260px);padding:28px 32px;box-sizing:border-box}
     .box{background:#fff;border:1px solid #e6e9f0;border-radius:14px;padding:20px;overflow-x:auto}
     h2{margin:0 0 4px} .sub{color:#64748b;font-size:13.5px;margin-bottom:16px}
-    .back{display:inline-block;margin-bottom:14px;color:#4f46e5;text-decoration:none;font-weight:600}
+   .back{margin-right:12px}
     table{width:100%;border-collapse:collapse;font-size:13px}
     th{background:#f1f3f7;color:#64748b;text-transform:uppercase;font-size:11.5px;padding:10px;text-align:left;white-space:nowrap}
     td{padding:9px 10px;border-bottom:1px solid #e6e9f0;white-space:nowrap}
     .pager{margin-top:14px}
+    .pager nav > div:first-child { display: none; }   /* sembunyikan teks "Showing x to y" kalau mengganggu */
+.pager .pagination { margin: 0; }
 </style>
 </head>
 <body>
-<div class="container">
+<div class="wrap">
 <a class="back" href="{{ $backUrl }}">← Kembali ke dashboard</a>
 <a href="{{ route('manager.gabungan.alert.export', array_merge(['tipe' => $tipe], request()->query())) }}"
    class="btn btn-success">
@@ -81,7 +84,7 @@
             </tbody>
         </table>
 
-        <div class="pager">{{ $rows->links() }}</div>
+       <div class="pager">{{ $rows->links('pagination::bootstrap-5') }}</div>
     </div>
 </div>
 </body>

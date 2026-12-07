@@ -39,6 +39,10 @@ class GabunganController extends Controller
 
     /** Lama cache hasil dashboard (detik). 0 = tanpa cache. URL ?refresh=1 = paksa hitung ulang. */
     protected int $cacheDetik = 180;
+    /** Tujuan yang disembunyikan (cocok sebagian, tidak peduli huruf besar/kecil). */
+protected array $tujuanDikecualikan = [];
+
+
 
     /** Kalau terisi, src() membaca tabel temporary ini (khusus selama dashboard dihitung). */
     private ?string $tmpSrc = null;
@@ -150,6 +154,21 @@ class GabunganController extends Controller
      * ===================================================== */
     protected function scopeJakarta($q) {}
     protected function scopePasuruan($q) {}
+    protected function daftarTujuanDikecualikan(): array
+{
+    $role = strtolower((string) optional(auth()->user())->role);
+
+    return $role === 'spvmonitoring'
+        ? array_values(array_unique(array_merge($this->tujuanDikecualikan, ['MACROSENTRA NIAGA BOGA'])))
+        : $this->tujuanDikecualikan;
+}
+
+private function kecualikanTujuan($q, string $col): void
+{
+    foreach ($this->daftarTujuanDikecualikan() as $nama) {
+        $q->whereRaw("UPPER(COALESCE(`{$col}`,'')) NOT LIKE ?", ['%' . strtoupper($nama) . '%']);
+    }
+}
 
     /* =====================================================
      * SUMBER DATA GABUNGAN (UNION Jakarta + Pasuruan)
@@ -172,9 +191,10 @@ class GabunganController extends Controller
         $jakarta  = DB::table('logistik_pengiriman')->select($selJ);
         $pasuruan = DB::table('logistik_pengiriman_pasuruan')->select($selP);
 
-        $this->scopeJakarta($jakarta);
-        $this->scopePasuruan($pasuruan);
-
+    $this->scopeJakarta($jakarta);
+$this->scopePasuruan($pasuruan);
+$this->kecualikanTujuan($jakarta, 'tujuan');
+$this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
         return DB::query()->fromSub($jakarta->unionAll($pasuruan), 'v');
     }
 
@@ -1236,7 +1256,8 @@ class GabunganController extends Controller
             ->where('no_shipment' . $sfx, $request->input('no_shipment'));
 
         // manager: kosong; sales: batasi periode + dist_channel
-        $pasuruan ? $this->scopePasuruan($q) : $this->scopeJakarta($q);
+       $pasuruan ? $this->scopePasuruan($q) : $this->scopeJakarta($q);
+$this->kecualikanTujuan($q, 'tujuan' . $sfx);
 
         $tujuan !== ''
             ? $q->where('tujuan' . $sfx, $tujuan)
