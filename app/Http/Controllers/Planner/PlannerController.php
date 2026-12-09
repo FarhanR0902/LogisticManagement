@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Planner;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Http\Controllers\Spv\SpvPlannerController;
 use App\Exports\PlannerSlicerExport;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
@@ -41,13 +42,27 @@ class PlannerController extends Controller
         '_4' => 'P5',
         '_5' => 'FIFATEX',
     ];
-        private const AREA_LEAD_TIME = [
-        'ACEH' => 5, 'BANTEN' => 1, 'BENGKULU' => 3, 'JABODEBEK' => 1,
-        'JABODETABEK' => 1, 'JAMBI' => 3, 'JAWA_BARAT' => 1, 'JAWA_TENGAH' => 2,
-        'JAWA_TIMUR' => 3, 'KALIMANTAN_BARAT' => 6, 'KEP._BANGKA_BELITUNG' => 3,
-        'KEP._RIAU' => 6, 'LAMPUNG' => 2, 'RIAU' => 3, 'SULAWESI_SELATAN' => 6,
-        'SULAWESI_UTARA' => 14, 'SUMATERA_BARAT' => 3, 'SUMATERA_SELATAN' => 2,
-        'SUMATERA_UTARA' => 5, 'YOGYAKARTA' => 2,
+    private const AREA_LEAD_TIME = [
+        'ACEH' => 5,
+        'BANTEN' => 1,
+        'BENGKULU' => 3,
+        'JABODEBEK' => 1,
+        'JABODETABEK' => 1,
+        'JAMBI' => 3,
+        'JAWA_BARAT' => 1,
+        'JAWA_TENGAH' => 2,
+        'JAWA_TIMUR' => 3,
+        'KALIMANTAN_BARAT' => 6,
+        'KEP._BANGKA_BELITUNG' => 3,
+        'KEP._RIAU' => 6,
+        'LAMPUNG' => 2,
+        'RIAU' => 3,
+        'SULAWESI_SELATAN' => 6,
+        'SULAWESI_UTARA' => 14,
+        'SUMATERA_BARAT' => 3,
+        'SUMATERA_SELATAN' => 2,
+        'SUMATERA_UTARA' => 5,
+        'YOGYAKARTA' => 2,
     ];
 
     /** Aturan urutan hanya berlaku untuk tanggal_shipment >= ini (null = semua data). */
@@ -97,37 +112,37 @@ class PlannerController extends Controller
     /* =====================================================================
      |  CACHE: hapus saat data berubah
      * ===================================================================== */
-   private function forgetCaches(?string $periode = null): void
-{
-    Cache::forget('planner.bloker');
-    Cache::forget('planner.periodes');
-    Cache::forever('planner.total.ver', microtime(true));
-}
+    private function forgetCaches(?string $periode = null): void
+    {
+        Cache::forget('planner.bloker');
+        Cache::forget('planner.periodes');
+        Cache::forever('planner.total.ver', microtime(true));
+    }
 
 
- public function pilihPeriode()
-{
-    $periodes = Cache::remember('planner.periodes', 60, function () {
-        $kunci = "COALESCE(NULLIF(TRIM(periode_shipment),''),'__KOSONG__')";
-        $sel   = $this->selesaiGudangSql();
+    public function pilihPeriode()
+    {
+        $periodes = Cache::remember('planner.periodes', 60, function () {
+            $kunci = "COALESCE(NULLIF(TRIM(periode_shipment),''),'__KOSONG__')";
+            $sel   = $this->selesaiGudangSql();
 
-        return $this->repQuery()
-            ->selectRaw("{$kunci} AS periode, COUNT(*) AS total,
+            return $this->repQuery()
+                ->selectRaw("{$kunci} AS periode, COUNT(*) AS total,
                      SUM(CASE WHEN {$sel} = 0 THEN 1 ELSE 0 END) AS belum,
                      MAX(tanggal_shipment) AS terakhir")
-            ->groupByRaw($kunci)
-            ->orderByDesc('terakhir')
-            ->get();
-    });
+                ->groupByRaw($kunci)
+                ->orderByDesc('terakhir')
+                ->get();
+        });
 
-    return view('planner.pilih_periode', compact('periodes'));
-}
+        return view('planner.pilih_periode', compact('periodes'));
+    }
 
-   
-private function totalKey(?string $periode): string
-{
-    return 'planner.total.' . Cache::get('planner.total.ver', 0) . '.' . md5((string) $periode);
-}
+
+    private function totalKey(?string $periode): string
+    {
+        return 'planner.total.' . Cache::get('planner.total.ver', 0) . '.' . md5((string) $periode);
+    }
     public function exportPlannerReport(Request $request)
     {
         $filters = array_filter([
@@ -232,7 +247,7 @@ private function totalKey(?string $periode): string
 
         try {
             LogistikPengiriman::create($payload);
-                        $this->hitungEstimasiShipment($payload['no_shipment'] ?? null);
+            $this->hitungEstimasiShipment($payload['no_shipment'] ?? null);
             // LogistikPengiriman::syncRep([$payload['no_shipment'] ?? null]);
         } catch (\Throwable $e) {
             report($e);
@@ -585,7 +600,7 @@ private function totalKey(?string $periode): string
 
                 $this->groupScope($old, $shipment)->update([
                     'pulau'                   => $request->pulau,
-                                        'transport_lead_time'     => $request->transport_lead_time,
+                    'transport_lead_time'     => $request->transport_lead_time,
                     'reason_optimal'          => $request->reason_optimal ?: null,
                     'reason_optimal_customer' => $request->reason_optimal_customer ?: null,
                     'updated_at'              => now(),
@@ -595,7 +610,7 @@ private function totalKey(?string $periode): string
             report($e);
             return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menyimpan ke database');
         }
-                $this->hitungEstimasiShipment($shipment);
+        $this->hitungEstimasiShipment($shipment);
         if ($old->no_shipment && $old->no_shipment !== $shipment) {
             $this->hitungEstimasiShipment($old->no_shipment);
         }
@@ -735,6 +750,7 @@ private function totalKey(?string $periode): string
     /** Shipment paling awal milik planner yang sama yang belum selesai. Null = tidak terkunci. */
     private function pemblokUrutan($row)
     {
+        if (!SpvPlannerController::lockUrutanAktif()) return null;
         if (trim((string) $row->planner) === '' || empty($row->tanggal_shipment)) {
             return null;
         }
@@ -837,6 +853,7 @@ private function totalKey(?string $periode): string
     }
     private function pesanBlokirBaris($r, array $map): ?string
     {
+        if (!SpvPlannerController::lockUrutanAktif()) return null;
         $p  = strtoupper(trim((string) $r->planner));
         $dc = strtoupper(trim((string) $r->dist_channel));
 
@@ -859,7 +876,7 @@ private function totalKey(?string $periode): string
             . ' sampai tanggal keluar gudang terakhir, sebelum mengisi shipment tanggal '
             . date('d-m-Y', strtotime($tglR)) . '.';
     }
-        private function leadTimeArea(?string $area, $fallback = null): ?int
+    private function leadTimeArea(?string $area, $fallback = null): ?int
     {
         $key = strtoupper(str_replace(' ', '_', trim((string) $area)));
         if (isset(self::AREA_LEAD_TIME[$key])) return self::AREA_LEAD_TIME[$key];
@@ -876,7 +893,7 @@ private function totalKey(?string $periode): string
         $suffix = $this->gudangSuffixes();
 
         $acuan = $rows->flatMap(fn($r) => array_map(fn($s) => $r->{"tanggal_keluar_gudang{$s}"} ?? null, $suffix))
-                ->filter()->max()
+            ->filter()->max()
             ?: $rows->pluck('tanggal_dpt_unit')->filter()->max()
             ?: $rows->pluck('rencana_kirim')->filter()->max()
             ?: $rows->pluck('tanggal_naik_logistik')->filter()->max();
@@ -962,7 +979,7 @@ private function totalKey(?string $periode): string
             'planner'               => $request->planner,
             'no_shipment'           => $newNoShipment,
             // 'estimasi_tiba'         => $request->estimasi_tiba,
-                        'estimasi_tiba' => DB::table('logistik_pengiriman')->where('id', $id)->value('estimasi_tiba'),
+            'estimasi_tiba' => DB::table('logistik_pengiriman')->where('id', $id)->value('estimasi_tiba'),
             'tanggal_naik_logistik' => $request->tanggal_naik_logistik,
             'rencana_kirim'         => $request->rencana_kirim,
             'tanggal_dpt_unit'      => $request->tanggal_dpt_unit,
@@ -1096,13 +1113,13 @@ private function totalKey(?string $periode): string
         if (!$request->filled('periode')) {
             return redirect()->route('planner.periode');
         }
-     $periode = $this->periodeKey($request);
+        $periode = $this->periodeKey($request);
 
         // list planner cuma dari periode yang dipilih
-       $planners = Cache::remember('planner.planners.' . md5($periode), 300, fn() =>
-    $this->filterPeriode($this->repQuery(), $request)
-        ->whereNotNull('planner')->where('planner', '!=', '')
-        ->distinct()->orderBy('planner')->pluck('planner'));
+        $planners = Cache::remember('planner.planners.' . md5($periode), 300, fn() =>
+        $this->filterPeriode($this->repQuery(), $request)
+            ->whereNotNull('planner')->where('planner', '!=', '')
+            ->distinct()->orderBy('planner')->pluck('planner'));
 
         // tarif dipakai JS untuk auto biaya kirim (di-cache, jarang berubah)
         $tarifPengiriman = Cache::remember('planner.tarif', 600, fn() =>
@@ -1297,23 +1314,23 @@ private function totalKey(?string $periode): string
         $length      = (int) $request->input('length', 10);
         $length      = $length > 0 ? min($length, 200) : 25;
         $searchValue = trim((string) $request->input('search.value', ''));
-      $periode = $this->periodeKey($request);
+        $periode = $this->periodeKey($request);
 
-      // GROUP BY hanya untuk periode yang dipilih (dulu seluruh tabel, semua periode, di setiap request)
-      $repScope = fn($q) => $q->whereIn('id', function ($sub) use ($request) {
-    $sub->from('logistik_pengiriman')->selectRaw('MIN(id)');
-    $this->filterPeriode($sub, $request);
-    $sub->groupByRaw(self::GROUP_KEY);
-});
+        // GROUP BY hanya untuk periode yang dipilih (dulu seluruh tabel, semua periode, di setiap request)
+        $repScope = fn($q) => $q->whereIn('id', function ($sub) use ($request) {
+            $sub->from('logistik_pengiriman')->selectRaw('MIN(id)');
+            $this->filterPeriode($sub, $request);
+            $sub->groupByRaw(self::GROUP_KEY);
+        });
 
-$baseQuery = $repScope(LogistikPengiriman::query());
-$this->filterPeriode($baseQuery, $request);
+        $baseQuery = $repScope(LogistikPengiriman::query());
+        $this->filterPeriode($baseQuery, $request);
 
-$totalRecords = Cache::remember(
-    $this->totalKey($periode),
-    self::CACHE_TOTAL,
-    fn() => $this->filterPeriode($repScope(LogistikPengiriman::query()), $request)->count()
-);
+        $totalRecords = Cache::remember(
+            $this->totalKey($periode),
+            self::CACHE_TOTAL,
+            fn() => $this->filterPeriode($repScope(LogistikPengiriman::query()), $request)->count()
+        );
         $adaFilter = false;
 
         if ($vals = $this->multiInput($request, 'planner_filter')) {
@@ -1355,14 +1372,14 @@ $totalRecords = Cache::remember(
 
         $recordsFiltered = $adaFilter ? (clone $baseQuery)->count() : $totalRecords;
 
-     $rows = (clone $baseQuery)
-    ->orderByRaw($this->selesaiGudangSql() . ' ASC')
-    ->orderBy('tanggal_shipment', 'ASC')
-    ->orderByRaw('CAST(no_shipment AS UNSIGNED) ASC')
-    ->orderBy('id', 'ASC')
-    ->skip($start)
-    ->take($length)
-    ->get();
+        $rows = (clone $baseQuery)
+            ->orderByRaw($this->selesaiGudangSql() . ' ASC')
+            ->orderBy('tanggal_shipment', 'ASC')
+            ->orderByRaw('CAST(no_shipment AS UNSIGNED) ASC')
+            ->orderBy('id', 'ASC')
+            ->skip($start)
+            ->take($length)
+            ->get();
 
         $groupAgg = $this->plannerGroupAgg($rows);
         $shipOpt  = $this->optimalPerShipment($groupAgg);
@@ -1377,7 +1394,7 @@ $totalRecords = Cache::remember(
             'mobilList',
             'reasonOptimalList',
         ], []);
-        $bloker = $this->blokerMap();   // global, tidak ikut filter, jadi lock tetap benar
+        $bloker = SpvPlannerController::lockUrutanAktif() ? $this->blokerMap() : []; // global, tidak ikut filter, jadi lock tetap benar
 
         $data = [];
         foreach ($rows as $r) {
@@ -1391,14 +1408,14 @@ $totalRecords = Cache::remember(
             $pesanKunci = $this->pesanBlokirBaris($r, $bloker);
             $cols = $this->renderRowColumns($r, $lists);
 
-         if ($pesanKunci) {
-    $last = array_pop($cols);   // kolom Hapus jangan ikut di-disable
-    $cols = array_map(fn($c) => is_string($c)
-        ? str_replace(['<input ', '<select '], ['<input disabled ', '<select disabled '], $c)
-        : $c, $cols);
-    $cols[] = $last;
-    $cols[0] .= '<div class="badge red" title="' . e($pesanKunci) . '">🔒 Isi tanggal Shipment Sebelumnya</div>';
-}
+            if ($pesanKunci) {
+                $last = array_pop($cols);   // kolom Hapus jangan ikut di-disable
+                $cols = array_map(fn($c) => is_string($c)
+                    ? str_replace(['<input ', '<select '], ['<input disabled ', '<select disabled '], $c)
+                    : $c, $cols);
+                $cols[] = $last;
+                $cols[0] .= '<div class="badge red" title="' . e($pesanKunci) . '">🔒 Isi tanggal Shipment Sebelumnya</div>';
+            }
 
             $data[] = $cols;
         }
@@ -1451,14 +1468,14 @@ $totalRecords = Cache::remember(
     }
 
 
-   private function repQuery()
-{
-    return DB::table('logistik_pengiriman')->whereIn('id', function ($sub) {
-        $sub->from('logistik_pengiriman')
-            ->selectRaw('MIN(id)')
-            ->groupByRaw(self::GROUP_KEY);
-    });
-}
+    private function repQuery()
+    {
+        return DB::table('logistik_pengiriman')->whereIn('id', function ($sub) {
+            $sub->from('logistik_pengiriman')
+                ->selectRaw('MIN(id)')
+                ->groupByRaw(self::GROUP_KEY);
+        });
+    }
     // private function selesaiGudangSql(): string
     // {
     //     $f = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
@@ -1720,49 +1737,50 @@ $totalRecords = Cache::remember(
             // kelengkapan data
             $kelengkapanHtml,
             // hapus
-          // hapus
-'<div class="btn-action">'
-    . '<input type="checkbox" class="chk-row form-check-input" value="' . $id . '" title="Pilih untuk hapus massal">'
-    . '<a href="' . route('planner.delete', $id) . '" data-id="' . $id . '" class="btn btn-danger btn-sm px-2 d-flex align-items-center gap-1 btn-del-row"><i class="fa-solid fa-trash"></i> Del</a>'
-    . '</div>',
-            ];
+            // hapus
+            '<div class="btn-action">'
+                . '<input type="checkbox" class="chk-row form-check-input" value="' . $id . '" title="Pilih untuk hapus massal">'
+                . '<a href="' . route('planner.delete', $id) . '" data-id="' . $id . '" class="btn btn-danger btn-sm px-2 d-flex align-items-center gap-1 btn-del-row"><i class="fa-solid fa-trash"></i> Del</a>'
+                . '</div>',
+        ];
     }
 
     /** Filter periode_shipment. '__KOSONG__' = data yang periodenya belum diisi */
-   private function filterPeriode($q, Request $request)
-{
-    $list = $this->periodeList($request->input('periode'));
-    if ($list === null) return $q;
+    private function filterPeriode($q, Request $request)
+    {
+        $list = $this->periodeList($request->input('periode'));
+        if ($list === null) return $q;
 
-    return $q->where(function ($w) use ($list) {
-        $real = array_values(array_diff($list, ['__KOSONG__']));
-        if ($real) {
-            $w->whereIn('periode_shipment', $real);
-        }
-        if (in_array('__KOSONG__', $list, true)) {
-            $w->orWhereRaw("COALESCE(NULLIF(TRIM(periode_shipment),''),'') = ''");
-        }
-    });
-}
+        return $q->where(function ($w) use ($list) {
+            $real = array_values(array_diff($list, ['__KOSONG__']));
+            if ($real) {
+                $w->whereIn('periode_shipment', $real);
+            }
+            if (in_array('__KOSONG__', $list, true)) {
+                $w->orWhereRaw("COALESCE(NULLIF(TRIM(periode_shipment),''),'') = ''");
+            }
+        });
+    }
     /** null = semua periode. Terima "11-2026,12-2026", array, atau "__SEMUA__" */
-private function periodeList($p): ?array
-{
-    $list = is_array($p) ? $p : explode(',', (string) $p);
-    $list = array_values(array_unique(array_filter(
-        array_map('trim', $list), fn($v) => $v !== ''
-    )));
+    private function periodeList($p): ?array
+    {
+        $list = is_array($p) ? $p : explode(',', (string) $p);
+        $list = array_values(array_unique(array_filter(
+            array_map('trim', $list),
+            fn($v) => $v !== ''
+        )));
 
-    return (!$list || in_array('__SEMUA__', $list, true)) ? null : $list;
-}
+        return (!$list || in_array('__SEMUA__', $list, true)) ? null : $list;
+    }
 
-/** string kunci periode (untuk cache & dikirim ke view) */
-private function periodeKey(Request $request): string
-{
-    $l = $this->periodeList($request->input('periode'));
-    if ($l === null) return '__SEMUA__';
-    sort($l);
-    return implode(',', $l);
-}
+    /** string kunci periode (untuk cache & dikirim ke view) */
+    private function periodeKey(Request $request): string
+    {
+        $l = $this->periodeList($request->input('periode'));
+        if ($l === null) return '__SEMUA__';
+        sort($l);
+        return implode(',', $l);
+    }
 
     /** Halaman pilih periode: ringkasan per periode */
     // public function pilihPeriode()
@@ -2809,51 +2827,51 @@ private function periodeKey(Request $request): string
         return view('planner.belum_armada', compact('logistik'));
     }
 
-public function deleteBulk(Request $request)
-{
-    $ids = array_values(array_unique(array_filter(
-        array_map('intval', (array) $request->input('ids', [])),
-        fn($v) => $v > 0
-    )));
+    public function deleteBulk(Request $request)
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', (array) $request->input('ids', [])),
+            fn($v) => $v > 0
+        )));
 
-    if (!$ids) {
-        return $this->gagal($request, ['Tidak ada data yang dipilih.']);
+        if (!$ids) {
+            return $this->gagal($request, ['Tidak ada data yang dipilih.']);
+        }
+        if (count($ids) > 200) {
+            return $this->gagal($request, ['Maksimal 200 data sekali hapus.']);
+        }
+
+        // perluas: semua DO dalam grup no_shipment + tujuan yang sama ikut dihapus
+        $semua = collect($ids);
+        foreach (DB::table('logistik_pengiriman')->whereIn('id', $ids)->get(['id', 'no_shipment', 'tujuan']) as $r) {
+            if (trim((string) $r->no_shipment) === '') continue;   // tanpa shipment = berdiri sendiri
+            $semua = $semua->merge(
+                DB::table('logistik_pengiriman')
+                    ->where('no_shipment', $r->no_shipment)
+                    ->whereRaw("COALESCE(tujuan,'') = ?", [(string) $r->tujuan])
+                    ->pluck('id')
+            );
+        }
+        $semua = $semua->unique()->values()->all();
+
+        try {
+            $deleted = DB::transaction(function () use ($semua) {
+                $n = 0;
+                foreach (LogistikPengiriman::whereIn('id', $semua)->get() as $row) {
+                    $row->delete();
+                    $n++;
+                }
+                return $n;
+            });
+        } catch (\Throwable $e) {
+            report($e);
+            return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menghapus data');
+        }
+
+        $this->forgetCaches();
+
+        return response()->json(['success' => true, 'deleted' => $deleted]);
     }
-    if (count($ids) > 200) {
-        return $this->gagal($request, ['Maksimal 200 data sekali hapus.']);
-    }
-
-    // perluas: semua DO dalam grup no_shipment + tujuan yang sama ikut dihapus
-    $semua = collect($ids);
-    foreach (DB::table('logistik_pengiriman')->whereIn('id', $ids)->get(['id', 'no_shipment', 'tujuan']) as $r) {
-        if (trim((string) $r->no_shipment) === '') continue;   // tanpa shipment = berdiri sendiri
-        $semua = $semua->merge(
-            DB::table('logistik_pengiriman')
-                ->where('no_shipment', $r->no_shipment)
-                ->whereRaw("COALESCE(tujuan,'') = ?", [(string) $r->tujuan])
-                ->pluck('id')
-        );
-    }
-    $semua = $semua->unique()->values()->all();
-
-    try {
-        $deleted = DB::transaction(function () use ($semua) {
-            $n = 0;
-            foreach (LogistikPengiriman::whereIn('id', $semua)->get() as $row) {
-                $row->delete();
-                $n++;
-            }
-            return $n;
-        });
-    } catch (\Throwable $e) {
-        report($e);
-        return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menghapus data');
-    }
-
-    $this->forgetCaches();
-
-    return response()->json(['success' => true, 'deleted' => $deleted]);
-}
 
     public function delete($id)
     {
@@ -2888,8 +2906,8 @@ public function deleteBulk(Request $request)
 
         return [
             'text'  => $text,
-            'delay' => $menit > 1440, 
-            'hari'  => $hari,         
+            'delay' => $menit > 1440,
+            'hari'  => $hari,
         ];
     }
 }

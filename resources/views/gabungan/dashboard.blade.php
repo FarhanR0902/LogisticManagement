@@ -1,5 +1,6 @@
 @include('template.sidebar')
 @php
+$isSales = auth()->check() && auth()->user()->role === 'sales';
     $sumber = strtoupper(request('sumber', ''));
 
     $judulDashboard = match ($sumber) {
@@ -871,7 +872,7 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
         </table>
         </div>
     </div>
-
+ @unless($isSales)
     <!-- SUMMARY PLANNER + PIC MONITORING (satu tabel per baris) -->
     <div class="one-col">
 
@@ -1047,9 +1048,10 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                     </tr>
                 </tbody>
             </table>
-        </div>
+               </div>
 
     </div>
+    @endunless
 </div>
 
 </div>

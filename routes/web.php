@@ -549,6 +549,8 @@ Route::get('/spvplanner/data-logistik-pasuruan/export-report',
 
     Route::post('/spvplanner/data-planner/delete-filtered', [SpvPlannerController::class, 'deleteFiltered'])
         ->name('spvplanner.deleteFiltered');
+           Route::post('/lock-urutan', [SpvPlannerController::class, 'toggleLockUrutan'])
+        ->name('spvplanner.lockUrutan');
 
     Route::post('/spvplanner/data-pasuruan/delete-filtered', [SpvPlannerController::class, 'deleteFilteredPasuruan'])
         ->name('spvplanner.pasuruan.deleteFiltered');

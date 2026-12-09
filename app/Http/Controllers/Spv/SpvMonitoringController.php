@@ -13,11 +13,133 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class SpvMonitoringController extends Controller
 {
+    // =====================================================
+    // KONFIGURASI GUDANG (sama dengan MonitoringController)
+    // Mau tambah gudang baru (_6, dst.)? Cukup tambah 1 baris di sini.
+    // =====================================================
+    private const GUDANG = [
+        ''   => 'KACS',
+        '_2' => 'SENTUL',
+        '_3' => 'CCIE',
+        '_4' => 'P5',
+        '_5' => 'FIFATEX',
+    ];
+
+    /** tujuan yang mengandung teks ini tidak dihitung di dashboard/list */
+    private const TUJUAN_DIKECUALIKAN = ['MACROSENTRA NIAGA BOGA'];
+
+    private const PULAU_MAP = [
+        'JAWA'       => ['JABODEBEK', 'BANTEN', 'JAWA_BARAT', 'JAWA_TENGAH', 'JAWA_TIMUR', 'YOGYAKARTA'],
+        'SUMATERA'   => ['ACEH', 'SUMATERA_UTARA', 'SUMATERA_BARAT', 'RIAU', 'KEP._RIAU', 'JAMBI', 'SUMATERA_SELATAN', 'BENGKULU', 'LAMPUNG', 'KEP._BANGKA_BELITUNG'],
+        'KALIMANTAN' => ['KALIMANTAN_BARAT', 'KALIMANTAN_TENGAH', 'KALIMANTAN_SELATAN', 'KALIMANTAN_TIMUR', 'KALIMANTAN_UTARA'],
+        'SULAWESI'   => ['SULAWESI_UTARA', 'SULAWESI_TENGAH', 'SULAWESI_SELATAN', 'SULAWESI_TENGGARA', 'SULAWESI_BARAT', 'GORONTALO'],
+        'BALI_NUSRA' => ['PROV._BALI', 'NUSA_TENGGARA_BARAT', 'NUSA_TENGGARA_TIMUR'],
+        'MALUKU'     => ['PROV._MALUKU', 'PROV._MALUKU_UTARA'],
+        'PAPUA'      => ['PROV._PAPUA', 'PAPUA_BARAT', 'PAPUA_BARAT_DAYA', 'PAPUA_SELATAN', 'PAPUA_TENGAH'],
+    ];
 
     // =====================================================
-    // DASHBOARD
+    // HELPER GUDANG
     // =====================================================
 
+    private function gudangSuffixes(): array
+    {
+        return array_keys(self::GUDANG);
+    }
+
+    /** [planning, tiba, keluar] per gudang */
+    private function gudangCycles(): array
+    {
+        return array_map(
+            fn($s) => ["planning_loading{$s}", "tanggal_tiba_gudang{$s}", "tanggal_keluar_gudang{$s}"],
+            $this->gudangSuffixes()
+        );
+    }
+
+    /** tanggal keluar gudang TERAKHIR dari semua gudang */
+    private function keluarTerakhirSql(): string
+    {
+        $cols = array_map(
+            fn($s) => "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang{$s}),''),'1900-01-01')",
+            $this->gudangSuffixes()
+        );
+        return 'GREATEST(' . implode(",\n", $cols) . ')';
+    }
+
+    /** 1 = keluar gudang di gudang terakhir yang terisi masih kosong */
+    private function lastKeluarKosongSql(): string
+    {
+        $filled = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
+        $empty  = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
+
+        $sql = 'CASE ';
+        foreach (array_reverse($this->gudangSuffixes()) as $s) {
+            $sql .= 'WHEN (' . $filled("planning_loading{$s}")
+                . ' OR ' . $filled("tanggal_tiba_gudang{$s}")
+                . ' OR ' . $filled("tanggal_keluar_gudang{$s}")
+                . ') THEN (' . $empty("tanggal_keluar_gudang{$s}") . ') ';
+        }
+        return $sql . 'ELSE 1 END';
+    }
+
+    /** tanggal tiba gudang terbesar dari semua gudang */
+    private function greatestTibaSql(): string
+    {
+        $cols = array_map(
+            fn($s) => "COALESCE(tanggal_tiba_gudang{$s}, '1900-01-01')",
+            $this->gudangSuffixes()
+        );
+        return 'GREATEST(' . implode(', ', $cols) . ')';
+    }
+
+    /** $kolom = 'tanggal_tiba_gudang' atau 'planning_loading' -> nilai dari gudang terakhir yang tiba */
+    private function lastPerGudangSql(string $kolom): string
+    {
+        $greatest = $this->greatestTibaSql();
+        $sql = 'CASE ';
+        foreach (array_reverse($this->gudangSuffixes()) as $s) {
+            if ($s === '') {
+                $sql .= "WHEN tanggal_tiba_gudang IS NOT NULL THEN {$kolom} ";
+            } else {
+                $sql .= "WHEN tanggal_tiba_gudang{$s} IS NOT NULL AND tanggal_tiba_gudang{$s} = {$greatest} THEN {$kolom}{$s} ";
+            }
+        }
+        return $sql . 'ELSE NULL END';
+    }
+
+    private function getKeluarGudangInfo($r)
+    {
+        $blocked = false;
+        $blockedStatus = null; // 'menuju' | 'sedang'
+        $keluarTimestamps = [];
+
+        foreach ($this->gudangSuffixes() as $s) {
+            $planning = $r->{"planning_loading{$s}"} ?? null;
+            $tiba     = $r->{"tanggal_tiba_gudang{$s}"} ?? null;
+            $keluar   = $r->{"tanggal_keluar_gudang{$s}"} ?? null;
+
+            $started = !empty($planning) || !empty($tiba);
+            $selesai = !empty($keluar);
+
+            if ($started && !$selesai) {
+                $blocked = true;
+                $blockedStatus = !empty($tiba) ? 'sedang' : 'menuju';
+            }
+            if ($selesai) {
+                $keluarTimestamps[] = strtotime($keluar);
+            }
+        }
+
+        return [
+            'blocked'        => $blocked,
+            'blocked_status' => $blockedStatus,
+            'keluar'         => !empty($keluarTimestamps) ? max($keluarTimestamps) : null,
+        ];
+    }
+
+    // =====================================================
+    // EXPORT
+    // =====================================================
     public function export(Request $request)
     {
         return Excel::download(
@@ -29,6 +151,9 @@ class SpvMonitoringController extends Controller
         );
     }
 
+    // =====================================================
+    // DASHBOARD
+    // =====================================================
     public function dashboard()
     {
         $total_data = $this->countGroups(LogistikPengiriman::query());
@@ -54,12 +179,57 @@ class SpvMonitoringController extends Controller
             LogistikPengiriman::whereNotNull('tanggal_tiba')->whereNull('tanggal_bongkar')
         );
 
-        $summary_area = DB::table('logistik_pengiriman')
-            ->whereIn('id', $this->groupIdsQuery(DB::table('logistik_pengiriman')))
+        // 1 baris wakil per shipment + tujuan
+        $grouped = DB::table('logistik_pengiriman')
+            ->whereIn('id', $this->groupIdsQuery(DB::table('logistik_pengiriman')));
+
+        $summary_area = (clone $grouped)
             ->select('area', DB::raw('COUNT(*) as total'))
             ->groupBy('area')
             ->orderByDesc('total')
             ->get();
+
+        // ================= SUMMARY PIC MONITORING =================
+        $summary_pic_monitoring = (clone $grouped)
+            ->select(
+                'pic_monitoring',
+                DB::raw('COUNT(*) as total'),
+                DB::raw("SUM(CASE WHEN tanggal_tiba IS NOT NULL AND estimasi_tiba IS NOT NULL AND DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) <= 0 THEN 1 ELSE 0 END) as total_ontime"),
+                DB::raw("SUM(CASE WHEN tanggal_tiba IS NOT NULL AND estimasi_tiba IS NOT NULL AND DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) > 0 THEN 1 ELSE 0 END) as total_delay"),
+                DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba), '') IS NULL THEN 1 ELSE 0 END) as total_belum_tiba"),
+                DB::raw("SUM(CASE WHEN NULLIF(TRIM(tanggal_tiba), '') IS NULL AND estimasi_tiba IS NOT NULL AND DATE(estimasi_tiba) < CURDATE() THEN 1 ELSE 0 END) as total_lewat_estimasi")
+            )
+            ->whereNotNull('pic_monitoring')
+            ->where('pic_monitoring', '!=', '')
+            ->groupBy('pic_monitoring')
+            ->orderByDesc('total')
+            ->get();
+
+        $emptyTiba        = "NULLIF(TRIM(tanggal_tiba), '') IS NULL";
+        $lastKeluarKosong = $this->lastKeluarKosongSql();
+
+        $alertPerPeriode = function (callable $kondisi) use ($grouped) {
+            $q = (clone $grouped)
+                ->selectRaw('pic_monitoring AS nama, periode_shipment, COUNT(*) AS total')
+                ->whereNotNull('pic_monitoring')
+                ->where('pic_monitoring', '!=', '');
+
+            return $kondisi($q)
+                ->groupBy('pic_monitoring', 'periode_shipment')
+                ->orderByRaw('RIGHT(periode_shipment, 4), LEFT(periode_shipment, 2)')
+                ->get()
+                ->groupBy('nama');
+        };
+
+        // belum ada keluar gudang di gudang terakhir yang terisi (belum input sama sekali)
+        $alert_pic_belum = $alertPerPeriode(fn($q) => $q
+            ->whereRaw($emptyTiba)
+            ->whereRaw("({$lastKeluarKosong}) = 1"));
+
+        // sudah keluar gudang, tapi tanggal tiba belum diinput
+        $alert_pic_sudah = $alertPerPeriode(fn($q) => $q
+            ->whereRaw($emptyTiba)
+            ->whereRaw("({$lastKeluarKosong}) = 0"));
 
         return view('spvmonitoring.dashboard', compact(
             'total_data',
@@ -76,40 +246,16 @@ class SpvMonitoringController extends Controller
             'belum_tiba',
             'belum_bongkar',
             'total_in_transit',
-            'summary_area'
+            'summary_area',
+            'summary_pic_monitoring',
+            'alert_pic_belum',
+            'alert_pic_sudah'
         ));
     }
 
-    private function getKeluarGudangInfo($r)
-    {
-        $cycles = [
-            ['planning' => $r->planning_loading,   'tiba' => $r->tanggal_tiba_gudang,   'keluar' => $r->tanggal_keluar_gudang],
-            ['planning' => $r->planning_loading_2, 'tiba' => $r->tanggal_tiba_gudang_2, 'keluar' => $r->tanggal_keluar_gudang_2],
-            ['planning' => $r->planning_loading_3, 'tiba' => $r->tanggal_tiba_gudang_3, 'keluar' => $r->tanggal_keluar_gudang_3],
-        ];
-
-        $blocked = false;
-        $keluarTimestamps = [];
-
-        foreach ($cycles as $c) {
-            $started = !empty($c['planning']) || !empty($c['tiba']);
-            $selesai = !empty($c['keluar']);
-
-            if ($started && !$selesai) {
-                $blocked = true;
-            }
-
-            if ($selesai) {
-                $keluarTimestamps[] = strtotime($c['keluar']);
-            }
-        }
-
-        return [
-            'blocked' => $blocked,
-            'keluar'  => !empty($keluarTimestamps) ? max($keluarTimestamps) : null,
-        ];
-    }
-
+    // =====================================================
+    // DATA LOGISTIK (JAKARTA)
+    // =====================================================
     public function dataLogistik(Request $request)
     {
         $query = LogistikPengiriman::query();
@@ -129,30 +275,17 @@ class SpvMonitoringController extends Controller
             $query->where('pic_monitoring', $request->pic_monitoring);
         }
 
+        // bulan & tahun memakai keluar TERAKHIR dari semua gudang
+        $keluarTerakhir = $this->keluarTerakhirSql();
+
         // ================= FILTER BULAN =================
         if ($request->filled('bulan')) {
-            $query->whereRaw("
-                MONTH(
-                    GREATEST(
-                        COALESCE(tanggal_keluar_gudang,'1900-01-01'),
-                        COALESCE(tanggal_keluar_gudang_2,'1900-01-01'),
-                        COALESCE(tanggal_keluar_gudang_3,'1900-01-01')
-                    )
-                ) = ?
-            ", [$request->bulan]);
+            $query->whereRaw("MONTH({$keluarTerakhir}) = ?", [$request->bulan]);
         }
 
         // ================= FILTER TAHUN =================
         if ($request->filled('tahun')) {
-            $query->whereRaw("
-                YEAR(
-                    GREATEST(
-                        COALESCE(tanggal_keluar_gudang,'1900-01-01'),
-                        COALESCE(tanggal_keluar_gudang_2,'1900-01-01'),
-                        COALESCE(tanggal_keluar_gudang_3,'1900-01-01')
-                    )
-                ) = ?
-            ", [$request->tahun]);
+            $query->whereRaw("YEAR({$keluarTerakhir}) = ?", [$request->tahun]);
         }
 
         // ================= AMBIL DATA =================
@@ -164,11 +297,9 @@ class SpvMonitoringController extends Controller
         // =====================================================
         // HITUNG ESTIMASI BERDASARKAN URUTAN DUPLIKAT SHIPMENT
         // =====================================================
-
         $grouped = $logistik->groupBy('no_shipment');
 
         foreach ($grouped as $shipment => $items) {
-
             $gudangInfo = $this->getKeluarGudangInfo($items->first());
             $keluar  = $gudangInfo['keluar'];
             $blocked = $gudangInfo['blocked'];
@@ -179,13 +310,12 @@ class SpvMonitoringController extends Controller
                 ? strtotime("+{$leadtime} days", $keluar)
                 : null;
 
-            // assign ke semua row dalam shipment
             foreach ($items as $r) {
                 $r->tanggal_estimasi = $r->estimasi_tiba
                     ? strtotime($r->estimasi_tiba)
                     : $estimasi;
 
-                // flag buat blade — dipakai untuk sembunyikan estimasi/alert
+                // flag buat blade: sembunyikan estimasi/alert
                 $r->gudang_blocked = $blocked;
             }
         }
@@ -201,6 +331,7 @@ class SpvMonitoringController extends Controller
             ->distinct()
             ->orderBy('pic_monitoring')
             ->pluck('pic_monitoring');
+
         // ================= LIST DIST CHANNEL =================
         $distChannelList = LogistikPengiriman::whereNotNull('dist_channel')
             ->where('dist_channel', '!=', '')
@@ -210,14 +341,14 @@ class SpvMonitoringController extends Controller
 
         // ================= LIST SHIPMENT (dropdown "No Shipment") =================
         $shipmentList = LogistikPengiriman::selectRaw('
-        no_shipment,
-        MAX(tujuan) as tujuan,
-        MAX(nama_kapal) as nama_kapal,
-        MAX(etd) as etd,
-        MAX(eta) as eta,
-        MAX(atd) as atd,
-        MAX(ata) as ata
-    ')
+                no_shipment,
+                MAX(tujuan) as tujuan,
+                MAX(nama_kapal) as nama_kapal,
+                MAX(etd) as etd,
+                MAX(eta) as eta,
+                MAX(atd) as atd,
+                MAX(ata) as ata
+            ')
             ->whereNotNull('no_shipment')
             ->where('no_shipment', '!=', '')
             ->groupBy('no_shipment')
@@ -225,17 +356,9 @@ class SpvMonitoringController extends Controller
             ->get();
 
         // ================= AKURASI =================
-        $akurasiTiba = DB::table('akurasi3')
-            ->distinct()
-            ->pluck('akurasi_waktu_tiba');
-
-        $akurasiBongkar = DB::table('akurasi3')
-            ->distinct()
-            ->pluck('akurasi_waktu_bongkar');
-
-        $akurasiQty = DB::table('akurasi3')
-            ->distinct()
-            ->pluck('remarks_qty');
+        $akurasiTiba = DB::table('akurasi3')->distinct()->pluck('akurasi_waktu_tiba');
+        $akurasiBongkar = DB::table('akurasi3')->distinct()->pluck('akurasi_waktu_bongkar');
+        $akurasiQty = DB::table('akurasi3')->distinct()->pluck('remarks_qty');
 
         return view('monitoring.data_monitoring', compact(
             'logistik',
@@ -249,16 +372,9 @@ class SpvMonitoringController extends Controller
         ));
     }
 
-    private const PULAU_MAP = [
-        'JAWA'       => ['JABODEBEK', 'BANTEN', 'JAWA_BARAT', 'JAWA_TENGAH', 'JAWA_TIMUR', 'YOGYAKARTA'],
-        'SUMATERA'   => ['ACEH', 'SUMATERA_UTARA', 'SUMATERA_BARAT', 'RIAU', 'KEP._RIAU', 'JAMBI', 'SUMATERA_SELATAN', 'BENGKULU', 'LAMPUNG', 'KEP._BANGKA_BELITUNG'],
-        'KALIMANTAN' => ['KALIMANTAN_BARAT', 'KALIMANTAN_TENGAH', 'KALIMANTAN_SELATAN', 'KALIMANTAN_TIMUR', 'KALIMANTAN_UTARA'],
-        'SULAWESI'   => ['SULAWESI_UTARA', 'SULAWESI_TENGAH', 'SULAWESI_SELATAN', 'SULAWESI_TENGGARA', 'SULAWESI_BARAT', 'GORONTALO'],
-        'BALI_NUSRA' => ['PROV._BALI', 'NUSA_TENGGARA_BARAT', 'NUSA_TENGGARA_TIMUR'],
-        'MALUKU'     => ['PROV._MALUKU', 'PROV._MALUKU_UTARA'],
-        'PAPUA'      => ['PROV._PAPUA', 'PAPUA_BARAT', 'PAPUA_BARAT_DAYA', 'PAPUA_SELATAN', 'PAPUA_TENGAH'],
-    ];
-
+    // =====================================================
+    // PASURUAN: FILTER, DASHBOARD, DATA
+    // =====================================================
     private function applyFilterPasuruan($query, $request)
     {
         if ($request->area) {
@@ -433,6 +549,7 @@ class SpvMonitoringController extends Controller
             'list_area'
         ));
     }
+
     private function kpiLinksPasuruan(Request $request): array
     {
         // hanya filter yang benar-benar terisi
@@ -680,7 +797,7 @@ class SpvMonitoringController extends Controller
         return response()->json(['data' => $data]);
     }
 
-    /* ===================== HELPER ===================== */
+    /* ===================== HELPER PASURUAN ===================== */
 
     /** jumlah per shipment + tujuan untuk baris yang tampil di halaman ini */
     private function groupAggPasuruan($rows): array
@@ -1014,7 +1131,6 @@ class SpvMonitoringController extends Controller
         return '<span class="badge badge-secondary">⏳ Belum Selesai</span>';
     }
 
-
     /** Query dasar tiap KPI. Dipakai kartu dashboard DAN halaman list, supaya angkanya selalu sama. */
     private function kpiQueryPasuruan(string $kpi)
     {
@@ -1062,6 +1178,9 @@ class SpvMonitoringController extends Controller
         return $q;
     }
 
+    // =====================================================
+    // FILTER JAKARTA (dashboard full)
+    // =====================================================
     private function dateFilterColumn($request): string
     {
         return match ($request->input('tgl_basis')) {
@@ -1070,19 +1189,87 @@ class SpvMonitoringController extends Controller
             default                 => 'periode_shipment',
         };
     }
+
+    private function applyFilter($query, $request)
+    {
+        if ($request->area) {
+            $query->where('area', $request->area);
+        }
+
+        if ($request->dist_channel) {
+            $query->where('dist_channel', $request->dist_channel);
+        }
+
+        if ($request->filled('pulau') && isset(self::PULAU_MAP[$request->pulau])) {
+            $query->whereIn('area', self::PULAU_MAP[$request->pulau]);
+        }
+
+        $col  = $this->dateFilterColumn($request);
+        $from = $request->input('date_from');
+        $to   = $request->input('date_to');
+
+        // kalau kebalik, tukar otomatis
+        if ($from && $to && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        // ===== Basis PERIODE SHIPMENT =====
+        // bulan/tahun -> periode_shipment (teks "MM-YYYY")
+        // tanggal / rentang -> tanggal_shipment (tanggal asli)
+        if ($col === 'periode_shipment') {
+            if ($request->month) {
+                $query->where('periode_shipment', substr($request->month, 5, 2) . '-' . substr($request->month, 0, 4));
+            }
+            if ($request->year) {
+                $query->where('periode_shipment', 'like', '%-' . $request->year);
+            }
+            if ($request->date) {
+                $query->whereDate('tanggal_shipment', $request->date);
+            }
+            if ($from) $query->whereDate('tanggal_shipment', '>=', $from);
+            if ($to)   $query->whereDate('tanggal_shipment', '<=', $to);
+
+            return $query;
+        }
+
+        // ===== Basis lain =====
+        if ($request->date) {
+            $query->whereDate($col, $request->date);
+        }
+        if ($from) $query->whereDate($col, '>=', $from);
+        if ($to)   $query->whereDate($col, '<=', $to);
+
+        if ($request->month) {
+            $query->whereMonth($col, substr($request->month, 5, 2));
+            $query->whereYear($col, substr($request->month, 0, 4));
+        }
+        if ($request->year) {
+            $query->whereYear($col, $request->year);
+        }
+
+        return $query;
+    }
+
+    // =====================================================
+    // BELUM TIBA GUDANG
+    // =====================================================
     private function belumTibaGudangQuery()
     {
-        return DB::table('logistik_pengiriman')
+        $q = DB::table('logistik_pengiriman')
             // sudah terinput
             ->whereNotNull('tanggal_naik_logistik')
             ->whereNotNull('rencana_kirim')
             ->whereRaw("TRIM(rencana_kirim) <> ''")
             ->whereNotNull('tanggal_dpt_unit')
-            ->whereRaw("TRIM(tanggal_dpt_unit) <> ''")
-            // ketiga tanggal tiba gudang harus kosong semua
-            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang')->orWhereRaw("TRIM(tanggal_tiba_gudang) = ''"))
-            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang_2')->orWhereRaw("TRIM(tanggal_tiba_gudang_2) = ''"))
-            ->where(fn($q) => $q->whereNull('tanggal_tiba_gudang_3')->orWhereRaw("TRIM(tanggal_tiba_gudang_3) = ''"));
+            ->whereRaw("TRIM(tanggal_dpt_unit) <> ''");
+
+        // semua tanggal tiba gudang harus kosong
+        foreach ($this->gudangSuffixes() as $s) {
+            $c = "tanggal_tiba_gudang{$s}";
+            $q->where(fn($w) => $w->whereNull($c)->orWhereRaw("TRIM({$c}) = ''"));
+        }
+
+        return $q;
     }
 
     public function belumTibaGudang(Request $request)
@@ -1105,6 +1292,9 @@ class SpvMonitoringController extends Controller
         ]);
     }
 
+    // =====================================================
+    // LIST BONGKAR / SLA / SUMMARY AREA
+    // =====================================================
     public function bongkarDelay(Request $request)
     {
         $filter = DB::table('logistik_pengiriman')
@@ -1217,10 +1407,13 @@ class SpvMonitoringController extends Controller
 
         return view('spvmonitoring.summary_area_detail', compact('logistik', 'area'));
     }
+
+    // =====================================================
+    // UPDATE MONITORING
+    // =====================================================
     public function updateMonitoring(Request $request, $id)
     {
         $logistik = LogistikPengiriman::findOrFail($id);
-        $oldTanggalTiba = $logistik->tanggal_tiba;
 
         $gudangInfo = $this->getKeluarGudangInfo($logistik);
         $keluar  = $gudangInfo['keluar'];
@@ -1234,7 +1427,7 @@ class SpvMonitoringController extends Controller
             ? strtotime(date('Y-m-d', strtotime($request->tanggal_bongkar)))
             : null;
 
-        $leadtime = (int)($logistik->transport_lead_time ?? 0);
+        $leadtime = (int) ($logistik->transport_lead_time ?? 0);
 
         $estimasi = $logistik->estimasi_tiba
             ? strtotime($logistik->estimasi_tiba)
@@ -1263,9 +1456,8 @@ class SpvMonitoringController extends Controller
         $hasil       = $this->hitungOverstay($tiba, $bongkar, $tibaDT, $bongkarDT);
         $overstay    = $hasil['overstay'];
         $sla_bongkar = $hasil['sla'];
-        // =========================
+
         // AUTO STATUS + ALERT
-        // =========================
         $logic = $this->generateStatusAlert($sla_tiba, $sla_bongkar);
 
         $logistik->status_akhir = $logic['status_akhir'];
@@ -1275,21 +1467,14 @@ class SpvMonitoringController extends Controller
         $logistik->sla_bongkar = $sla_bongkar;
 
         if (empty($logistik->estimasi_tiba)) {
-
-            if (!$logistik->tanggal_bongkar && empty($logistik->estimasi_tiba)) {
-
+            if (!$logistik->tanggal_bongkar) {
                 $logistik->estimasi_tiba = (!$blocked && $estimasi)
                     ? date('Y-m-d', $estimasi)
                     : null;
             }
         }
 
-        $logistik->reason_tiba    = $request->reason_tiba;
-        $logistik->reason_bongkar = $request->reason_bongkar;
-
-        // =========================
         // FIELD UPDATE
-        // =========================
         $logistik->pic_monitoring   = $request->pic_monitoring;
         $logistik->status_kendaraan = $request->status_kendaraan;
         $logistik->action_required  = $request->action_required;
@@ -1317,52 +1502,16 @@ class SpvMonitoringController extends Controller
         $logistik->created_by        = $request->input('created_by');
         $logistik->total_do_qty_car  = $request->input('total_do_qty_car');
 
-        // =========================
-        // TRANSPORT LAUT (NEW)
-        // =========================
-        // $logistik->nama_kapal = $request->nama_kapal ?? 0;
+        // TRANSPORT LAUT: field independen, tidak saling menghapus
+        if ($request->filled('nama_kapal')) $logistik->nama_kapal = $request->nama_kapal;
+        if ($request->filled('etd'))        $logistik->etd = $request->etd;
+        if ($request->filled('eta'))        $logistik->eta = $request->eta;
+        if ($request->filled('atd'))        $logistik->atd = $request->atd;
+        if ($request->filled('ata'))        $logistik->ata = $request->ata;
 
-        // if ($logistik->nama_kapal == 1) {
-
-        //     $logistik->nama_kapal = $request->nama_kapal;
-
-        //     $logistik->etd = $request->etd;
-        //     $logistik->eta = $request->eta;
-        //     $logistik->atd = $request->atd;
-        //     $logistik->ata = $request->ata;
-
-        // } else {
-
-        //     $logistik->nama_kapal = null;
-        //     $logistik->etd = null;
-        //     $logistik->eta = null;
-        //     $logistik->atd = null;
-        //     $logistik->ata = null;
-        // }
-        // =========================
-        // TRANSPORT LAUT — field independen, tidak saling menghapus
-        // =========================
-        if ($request->filled('nama_kapal')) {
-            $logistik->nama_kapal = $request->nama_kapal;
-        }
-        if ($request->filled('etd')) {
-            $logistik->etd = $request->etd;
-        }
-        if ($request->filled('eta')) {
-            $logistik->eta = $request->eta;
-        }
-        if ($request->filled('atd')) {
-            $logistik->atd = $request->atd;
-        }
-        if ($request->filled('ata')) {
-            $logistik->ata = $request->ata;
-        }
         $logistik->save();
 
-        $shipment = LogistikPengiriman::where(
-            'no_shipment',
-            $logistik->no_shipment
-        )->get();
+        $shipment = LogistikPengiriman::where('no_shipment', $logistik->no_shipment)->get();
 
         $baseEstimasi = (!$blocked && $keluar)
             ? strtotime("+{$leadtime} days", $keluar)
@@ -1379,7 +1528,6 @@ class SpvMonitoringController extends Controller
 
         // update hanya yang BELUM TIBA
         foreach ($shipment as $item) {
-
             // sudah pernah tiba = estimasi dikunci
             if (!empty($item->tanggal_tiba)) {
                 continue;
@@ -1400,6 +1548,86 @@ class SpvMonitoringController extends Controller
         ]);
     }
 
+    public function updateTransportLaut(Request $request)
+    {
+        $request->validate([
+            'no_shipment' => 'required'
+        ]);
+
+        $data = array_filter([
+            'nama_kapal' => $request->nama_kapal,
+            'etd' => $request->etd,
+            'eta' => $request->eta,
+            'atd' => $request->atd,
+            'ata' => $request->ata,
+        ], fn($v) => $v !== null && $v !== '');
+
+        if (empty($data)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Tidak ada data yang diisi',
+            ], 422);
+        }
+
+        LogistikPengiriman::where('no_shipment', $request->no_shipment)
+            ->update($data);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data transport laut berhasil diupdate'
+        ]);
+    }
+
+    private function hitungOverstay(?int $tiba, ?int $bongkar, ?int $tibaDT, ?int $bongkarDT): array
+    {
+        if (!$tiba || !$bongkar) {
+            return ['overstay' => null, 'sla' => '-'];
+        }
+
+        if ($tibaDT && $bongkarDT) {
+            // jam lengkap: <= 24 jam On Time, lebih dari itu Delay
+            $selisihJam = ($bongkarDT - $tibaDT) / 3600;
+            $overstay   = $selisihJam <= 24 ? 0 : (int) floor($selisihJam / 24);
+        } else {
+            // jam belum lengkap: beda 1 tanggal belum bisa dipastikan Delay
+            $selisihHari = (int) floor(($bongkar - $tiba) / 86400);
+            $overstay    = $selisihHari <= 1 ? 0 : $selisihHari;
+        }
+
+        return [
+            'overstay' => $overstay,
+            'sla'      => $overstay <= 0 ? 'On Time' : 'Delay',
+        ];
+    }
+
+    private function generateStatusAlert($sla_tiba, $sla_bongkar)
+    {
+        $sla_tiba = strtolower(trim($sla_tiba ?? '-'));
+        $sla_bongkar = strtolower(trim($sla_bongkar ?? '-'));
+
+        // Belum lengkap
+        if ($sla_tiba == '-' || $sla_bongkar == '-') {
+            return ['status_akhir' => '-', 'alert' => '-'];
+        }
+
+        if ($sla_tiba == 'on time' && $sla_bongkar == 'on time') {
+            return ['status_akhir' => 'On Time Total', 'alert' => 'Delivered On Time'];
+        }
+
+        if ($sla_tiba == 'delay' && $sla_bongkar == 'on time') {
+            return ['status_akhir' => 'Delay Perjalanan', 'alert' => 'Delay Perjalanan'];
+        }
+
+        if ($sla_tiba == 'on time' && $sla_bongkar == 'delay') {
+            return ['status_akhir' => 'Delay Pembongkaran', 'alert' => 'Delay Pembongkaran'];
+        }
+
+        return ['status_akhir' => 'Delay Total', 'alert' => 'Delivered Delay'];
+    }
+
+    // =====================================================
+    // FULL DASHBOARD
+    // =====================================================
     public function fullDashboard(Request $request)
     {
         // semua DO, sudah terfilter
@@ -1415,9 +1643,9 @@ class SpvMonitoringController extends Controller
         // ================= GUDANG =================
         $gudang_ontime = $this->countGroups(
             (clone $base)->where(function ($q) {
-                $q->whereNotNull('tanggal_tiba_gudang')
-                    ->orWhereNotNull('tanggal_tiba_gudang_2')
-                    ->orWhereNotNull('tanggal_tiba_gudang_3');
+                foreach ($this->gudangSuffixes() as $s) {
+                    $q->orWhereNotNull("tanggal_tiba_gudang{$s}");
+                }
             })
         );
 
@@ -1581,22 +1809,9 @@ class SpvMonitoringController extends Controller
         $value_biaya_pulau  = $summary_pulau->pluck('total_biaya');
 
         // ================= SUMMARY PLANNER =================
-        $greatestTiba = "GREATEST(
-        COALESCE(tanggal_tiba_gudang, '1900-01-01'),
-        COALESCE(tanggal_tiba_gudang_2, '1900-01-01'),
-        COALESCE(tanggal_tiba_gudang_3, '1900-01-01')
-    )";
-        $lastTiba = "CASE
-        WHEN tanggal_tiba_gudang_3 IS NOT NULL AND tanggal_tiba_gudang_3 = {$greatestTiba} THEN tanggal_tiba_gudang_3
-        WHEN tanggal_tiba_gudang_2 IS NOT NULL AND tanggal_tiba_gudang_2 = {$greatestTiba} THEN tanggal_tiba_gudang_2
-        WHEN tanggal_tiba_gudang IS NOT NULL THEN tanggal_tiba_gudang
-        ELSE NULL END";
-        $lastPlanning = "CASE
-        WHEN tanggal_tiba_gudang_3 IS NOT NULL AND tanggal_tiba_gudang_3 = {$greatestTiba} THEN planning_loading_3
-        WHEN tanggal_tiba_gudang_2 IS NOT NULL AND tanggal_tiba_gudang_2 = {$greatestTiba} THEN planning_loading_2
-        WHEN tanggal_tiba_gudang IS NOT NULL THEN planning_loading
-        ELSE NULL END";
-        $belumIsi = "NULLIF(TRIM(tanggal_naik_logistik), '') IS NULL";
+        $lastTiba     = $this->lastPerGudangSql('tanggal_tiba_gudang');
+        $lastPlanning = $this->lastPerGudangSql('planning_loading');
+        $belumIsi     = "NULLIF(TRIM(tanggal_naik_logistik), '') IS NULL";
 
         $summary_planner = (clone $grouped)
             ->select(
@@ -1698,69 +1913,26 @@ class SpvMonitoringController extends Controller
             'value_biaya_pulau'
         ));
     }
-    private function applyFilter($query, $request)
+
+    // =====================================================
+    // GROUPING (1 shipment + tujuan = 1 baris)
+    // =====================================================
+
+    /** tujuan yang dikecualikan tidak ikut dihitung (sama dengan MonitoringController) */
+    private function kecualikanTujuan($query): void
     {
-        if ($request->area) {
-            $query->where('area', $request->area);
+        foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
+            $query->whereRaw("UPPER(COALESCE(tujuan,'')) NOT LIKE ?", ['%' . strtoupper($nama) . '%']);
         }
-
-        if ($request->dist_channel) {
-            $query->where('dist_channel', $request->dist_channel);
-        }
-
-        if ($request->filled('pulau') && isset(self::PULAU_MAP[$request->pulau])) {
-            $query->whereIn('area', self::PULAU_MAP[$request->pulau]);
-        }
-
-        $col  = $this->dateFilterColumn($request);
-        $from = $request->input('date_from');
-        $to   = $request->input('date_to');
-
-        // kalau kebalik, tukar otomatis
-        if ($from && $to && $from > $to) {
-            [$from, $to] = [$to, $from];
-        }
-
-        // ===== Basis PERIODE SHIPMENT =====
-        // bulan/tahun -> periode_shipment (teks "MM-YYYY")
-        // tanggal / rentang -> tanggal_shipment (tanggal asli)
-        if ($col === 'periode_shipment') {
-            if ($request->month) {
-                $query->where('periode_shipment', substr($request->month, 5, 2) . '-' . substr($request->month, 0, 4));
-            }
-            if ($request->year) {
-                $query->where('periode_shipment', 'like', '%-' . $request->year);
-            }
-            if ($request->date) {
-                $query->whereDate('tanggal_shipment', $request->date);
-            }
-            if ($from) $query->whereDate('tanggal_shipment', '>=', $from);
-            if ($to)   $query->whereDate('tanggal_shipment', '<=', $to);
-
-            return $query;
-        }
-
-        // ===== Basis lain =====
-        if ($request->date) {
-            $query->whereDate($col, $request->date);
-        }
-        if ($from) $query->whereDate($col, '>=', $from);
-        if ($to)   $query->whereDate($col, '<=', $to);
-
-        if ($request->month) {
-            $query->whereMonth($col, substr($request->month, 5, 2));
-            $query->whereYear($col, substr($request->month, 0, 4));
-        }
-        if ($request->year) {
-            $query->whereYear($col, $request->year);
-        }
-
-        return $query;
     }
+
     /** 1 id wakil (MIN id) per shipment + tujuan */
     private function groupIdsQuery($query)
     {
-        return (clone $query)
+        $q = (clone $query);
+        $this->kecualikanTujuan($q);
+
+        return $q
             ->select(DB::raw('MIN(id) as id'))
             ->groupByRaw("COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)), COALESCE(tujuan,'')");
     }
@@ -1773,16 +1945,19 @@ class SpvMonitoringController extends Controller
     /** per grup: biaya = MAX, nilai = SUM (dipakai total nilai muatan, biaya, summary) */
     private function grupBiayaQuery($query)
     {
-        return (clone $query)
+        $q = (clone $query);
+        $this->kecualikanTujuan($q);
+
+        return $q
             ->selectRaw("
-            COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)) AS sh,
-            COALESCE(tujuan,'')            AS tj,
-            MAX(area)                      AS area,
-            MAX(pulau)                     AS pulau,
-            MAX(ekpedisi)                  AS ekpedisi,
-            MAX(COALESCE(biaya_kirim,0))   AS biaya,
-            SUM(COALESCE(nilai_muatan,0))  AS nilai
-        ")
+                COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)) AS sh,
+                COALESCE(tujuan,'')            AS tj,
+                MAX(area)                      AS area,
+                MAX(pulau)                     AS pulau,
+                MAX(ekpedisi)                  AS ekpedisi,
+                MAX(COALESCE(biaya_kirim,0))   AS biaya,
+                SUM(COALESCE(nilai_muatan,0))  AS nilai
+            ")
             ->groupByRaw('sh, tj');
     }
 
@@ -1803,14 +1978,15 @@ class SpvMonitoringController extends Controller
     {
         return (clone $query)
             ->selectRaw("
-            COALESCE(NULLIF(TRIM(no_shipment_pasuruan),''), CONCAT('id', id)) AS sh,
-            COALESCE(tujuan_pasuruan,'')            AS tj,
-            MAX(area_pasuruan)                      AS area_pasuruan,
-            MAX(COALESCE(biaya_kirim_pasuruan,0))   AS biaya,
-            SUM(COALESCE(nilai_muatan_pasuruan,0))  AS nilai
-        ")
+                COALESCE(NULLIF(TRIM(no_shipment_pasuruan),''), CONCAT('id', id)) AS sh,
+                COALESCE(tujuan_pasuruan,'')            AS tj,
+                MAX(area_pasuruan)                      AS area_pasuruan,
+                MAX(COALESCE(biaya_kirim_pasuruan,0))   AS biaya,
+                SUM(COALESCE(nilai_muatan_pasuruan,0))  AS nilai
+            ")
             ->groupByRaw('sh, tj');
     }
+
     private function getArea()
     {
         return DB::table('logistik_pengiriman')
@@ -1821,166 +1997,59 @@ class SpvMonitoringController extends Controller
             ->get();
     }
 
-    // public function updateTransportLaut(Request $request)
-    // {
-    //     $request->validate([
-    //         'no_shipment' => 'required'
-    //     ]);
-
-    //     $data = [
-    //         'nama_kapal' => $request->nama_kapal,
-    //         'etd' => $request->etd,
-    //         'eta' => $request->eta,
-    //         'atd' => $request->atd,
-    //         'ata' => $request->ata,
-    //     ];
-
-    //     \App\Models\LogistikPengiriman::where('no_shipment', $request->no_shipment)
-    //         ->update($data);
-
-    //     return response()->json([
-    //         'status' => 'success',
-    //         'message' => 'Data transport laut berhasil diupdate'
-    //     ]);
-    // }
-
-    public function updateTransportLaut(Request $request)
-    {
-        $request->validate([
-            'no_shipment' => 'required'
-        ]);
-
-        $data = array_filter([
-            'nama_kapal' => $request->nama_kapal,
-            'etd' => $request->etd,
-            'eta' => $request->eta,
-            'atd' => $request->atd,
-            'ata' => $request->ata,
-        ], fn($v) => $v !== null && $v !== '');
-
-        if (empty($data)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Tidak ada data yang diisi',
-            ], 422);
-        }
-
-        \App\Models\LogistikPengiriman::where('no_shipment', $request->no_shipment)
-            ->update($data);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Data transport laut berhasil diupdate'
-        ]);
-    }
-
-    private function hitungOverstay(?int $tiba, ?int $bongkar, ?int $tibaDT, ?int $bongkarDT): array
-    {
-        if (!$tiba || !$bongkar) {
-            return ['overstay' => null, 'sla' => '-'];
-        }
-
-        if ($tibaDT && $bongkarDT) {
-            // jam lengkap: <= 24 jam On Time, lebih dari itu Delay
-            $selisihJam = ($bongkarDT - $tibaDT) / 3600;
-            $overstay   = $selisihJam <= 24 ? 0 : (int) floor($selisihJam / 24);
-        } else {
-            // jam belum lengkap: beda 1 tanggal belum bisa dipastikan Delay
-            $selisihHari = (int) floor(($bongkar - $tiba) / 86400);
-            $overstay    = $selisihHari <= 1 ? 0 : $selisihHari;
-        }
-
-        return [
-            'overstay' => $overstay,
-            'sla'      => $overstay <= 0 ? 'On Time' : 'Delay',
-        ];
-    }
-
-
-    private function generateStatusAlert($sla_tiba, $sla_bongkar)
-    {
-        $sla_tiba = strtolower(trim($sla_tiba ?? '-'));
-        $sla_bongkar = strtolower(trim($sla_bongkar ?? '-'));
-
-        // Belum lengkap
-        if ($sla_tiba == '-' || $sla_bongkar == '-') {
-            return [
-                'status_akhir' => '-',
-                'alert' => '-'
-            ];
-        }
-
-        // ON TIME + ON TIME
-        if ($sla_tiba == 'on time' && $sla_bongkar == 'on time') {
-            return [
-                'status_akhir' => 'On Time Total',
-                'alert' => 'Delivered On Time'
-            ];
-        }
-
-        // DELAY PERJALANAN
-        if ($sla_tiba == 'delay' && $sla_bongkar == 'on time') {
-            return [
-                'status_akhir' => 'Delay Perjalanan',
-                'alert' => 'Delay Perjalanan'
-            ];
-        }
-
-        // DELAY PEMBONGKARAN
-        if ($sla_tiba == 'on time' && $sla_bongkar == 'delay') {
-            return [
-                'status_akhir' => 'Delay Pembongkaran',
-                'alert' => 'Delay Pembongkaran'
-            ];
-        }
-
-        // DELAY TOTAL
-        return [
-            'status_akhir' => 'Delay Total',
-            'alert' => 'Delivered Delay'
-        ];
-    }
-
     // =====================================================
-    // IN TRANSIT: sudah keluar gudang (max), belum ada tanggal_tiba
+    // IN TRANSIT (JAKARTA): sudah keluar gudang (max), belum ada tanggal_tiba
     // =====================================================
     private function inTransitQuery()
     {
         $filled = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
         $empty  = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
 
-        $q = DB::table('logistik_pengiriman')
-            ->whereRaw($empty('tanggal_tiba'));
+        $q = DB::table('logistik_pengiriman')->whereRaw($empty('tanggal_tiba'));
 
         // minimal 1 gudang sudah keluar
-        $q->whereRaw('(' . implode(' OR ', [
-            $filled('tanggal_keluar_gudang'),
-            $filled('tanggal_keluar_gudang_2'),
-            $filled('tanggal_keluar_gudang_3'),
-        ]) . ')');
+        $q->whereRaw('(' . implode(' OR ', array_map(
+            fn($s) => $filled("tanggal_keluar_gudang{$s}"),
+            $this->gudangSuffixes()
+        )) . ')');
 
         // tidak boleh ada siklus gudang yang masih menggantung
-        $cycles = [
-            ['planning_loading',   'tanggal_tiba_gudang',   'tanggal_keluar_gudang'],
-            ['planning_loading_2', 'tanggal_tiba_gudang_2', 'tanggal_keluar_gudang_2'],
-            ['planning_loading_3', 'tanggal_tiba_gudang_3', 'tanggal_keluar_gudang_3'],
-        ];
-        foreach ($cycles as [$planning, $tiba, $keluar]) {
+        foreach ($this->gudangCycles() as [$planning, $tiba, $keluar]) {
             $q->whereRaw('NOT ((' . $filled($planning) . ' OR ' . $filled($tiba) . ') AND ' . $empty($keluar) . ')');
         }
 
         return $q;
     }
+
+    /** nama gudang asal = gudang dengan tanggal keluar terbaru; kalau sama, gudang yang belakang menang */
     private function inTransitAsalSql(): string
     {
-        $k1 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang),''),'1900-01-01')";
-        $k2 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_2),''),'1900-01-01')";
-        $k3 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_3),''),'1900-01-01')";
+        $k = [];
+        foreach (self::GUDANG as $s => $nama) {
+            $k[$s] = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang{$s}),''),'1900-01-01')";
+        }
 
-        return "CASE
-        WHEN {$k3} > '1900-01-01' AND {$k3} >= {$k1} AND {$k3} >= {$k2} THEN 'CCIE'
-        WHEN {$k2} > '1900-01-01' AND {$k2} >= {$k1} AND {$k2} >= {$k3} THEN 'SENTUL'
-        ELSE 'KACS' END";
+        $whens = [];
+        foreach (array_reverse(array_keys(self::GUDANG)) as $s) {
+            if ($s === '') continue; // KACS = ELSE
+            $cmp = [];
+            foreach ($k as $s2 => $expr) {
+                if ($s2 !== $s) $cmp[] = "{$k[$s]} >= {$expr}";
+            }
+            $whens[] = "WHEN {$k[$s]} > '1900-01-01' AND " . implode(' AND ', $cmp)
+                . " THEN '" . self::GUDANG[$s] . "'";
+        }
+
+        return 'CASE ' . implode(' ', $whens) . " ELSE '" . self::GUDANG[''] . "' END";
+    }
+
+    // estimasi tiba: pakai yang tersimpan, kalau kosong hitung keluar terakhir + lead time
+    private function inTransitEstimasiSql(): string
+    {
+        return "COALESCE(estimasi_tiba, DATE_ADD(
+            " . $this->keluarTerakhirSql() . ",
+            INTERVAL CAST(COALESCE(NULLIF(TRIM(transport_lead_time),''),0) AS UNSIGNED) DAY
+        ))";
     }
 
     private function applyInTransitSearch($base, string $s)
@@ -1991,11 +2060,8 @@ class SpvMonitoringController extends Controller
         }
         $like = "%{$s}%";
 
-        $est = $this->inTransitEstimasiSql();
-        $k1  = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang),''),'1900-01-01')";
-        $k2  = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_2),''),'1900-01-01')";
-        $k3  = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_3),''),'1900-01-01')";
-        $keluar = "GREATEST({$k1},{$k2},{$k3})";
+        $est    = $this->inTransitEstimasiSql();
+        $keluar = $this->keluarTerakhirSql();
         $sisa   = "DATEDIFF(DATE({$est}), CURDATE())";
 
         $exprs = [
@@ -2004,9 +2070,9 @@ class SpvMonitoringController extends Controller
             "CONCAT(DATEDIFF(CURDATE(), DATE({$keluar})), ' Hari')",
             "DATE_FORMAT({$est}, '%d-%m-%Y')",
             "CASE
-            WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
-            WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
-            ELSE 'ON TRACK' END",
+                WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
+                WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
+                ELSE 'ON TRACK' END",
         ];
 
         $cols = [
@@ -2032,61 +2098,20 @@ class SpvMonitoringController extends Controller
         });
     }
 
-    private function applyInTransitSearchPasuruan($base, string $s)
+    private function inTransitSortExpr(string $key): ?string
     {
-        $s = trim($s);
-        if ($s === '') {
-            return $base;
-        }
-        $like = "%{$s}%";
+        $keluar = $this->keluarTerakhirSql();
+        $est    = $this->inTransitEstimasiSql();
 
-        $est    = $this->inTransitEstimasiSqlPasuruan();
-        $keluar = 'tanggal_keluar_gudang_pasuruan';
-        $sisa   = "DATEDIFF(DATE({$est}), CURDATE())";
-
-        $exprs = [
-            "'GUDANG'",
-            "DATE_FORMAT({$keluar}, '%d-%m-%Y')",
-            "CONCAT(DATEDIFF(CURDATE(), DATE({$keluar})), ' Hari')",
-            "DATE_FORMAT({$est}, '%d-%m-%Y')",
-            "CASE
-            WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
-            WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
-            ELSE 'ON TRACK' END",
-        ];
-
-        $cols = [
-            'no_shipment_pasuruan',
-            'tujuan_pasuruan',
-            'area_pasuruan',
-            'dist_channel_pasuruan',
-            'ekspedisi_pasuruan',
-            'mobil_pasuruan',
-            'nama_driver_pasuruan',
-            'no_pol_pasuruan',
-            'pic_monitoring_pasuruan',
-            'remarks_pasuruan',
-        ];
-
-        return $base->where(function ($q) use ($cols, $exprs, $like) {
-            foreach ($cols as $col) {
-                $q->orWhere($col, 'like', $like);
-            }
-            foreach ($exprs as $expr) {
-                $q->orWhereRaw("({$expr}) LIKE ?", [$like]);
-            }
-        });
-    }
-    private function inTransitEstimasiSql(): string
-    {
-        return "COALESCE(estimasi_tiba, DATE_ADD(
-        GREATEST(
-            COALESCE(tanggal_keluar_gudang,'1900-01-01'),
-            COALESCE(tanggal_keluar_gudang_2,'1900-01-01'),
-            COALESCE(tanggal_keluar_gudang_3,'1900-01-01')
-        ),
-        INTERVAL CAST(COALESCE(NULLIF(TRIM(transport_lead_time),''),0) AS UNSIGNED) DAY
-    ))";
+        return match ($key) {
+            'no_shipment', 'tujuan', 'area', 'dist_channel', 'ekpedisi', 'mobil',
+            'nama_driver', 'no_pol', 'pic_monitoring', 'remarks' => $key,
+            'gudang_asal'    => '(' . $this->inTransitAsalSql() . ')',
+            'tanggal_keluar' => $keluar,
+            'lama_jalan'     => "DATEDIFF(CURDATE(), DATE({$keluar}))",
+            'estimasi', 'alert' => "DATE({$est})",
+            default          => null,
+        };
     }
 
     public function inTransit(Request $request)
@@ -2113,11 +2138,11 @@ class SpvMonitoringController extends Controller
 
         // ===== ringkasan (per grup) =====
         $sum = (clone $grouped)->selectRaw("
-        COUNT(*) AS total,
-        SUM(CASE WHEN DATE({$est}) < ? THEN 1 ELSE 0 END) AS overdue,
-        SUM(CASE WHEN DATE({$est}) BETWEEN ? AND ? THEN 1 ELSE 0 END) AS soon,
-        SUM(CASE WHEN DATE({$est}) > ? THEN 1 ELSE 0 END) AS ontrack
-    ", [$today, $today, $soon, $soon])->first();
+            COUNT(*) AS total,
+            SUM(CASE WHEN DATE({$est}) < ? THEN 1 ELSE 0 END) AS overdue,
+            SUM(CASE WHEN DATE({$est}) BETWEEN ? AND ? THEN 1 ELSE 0 END) AS soon,
+            SUM(CASE WHEN DATE({$est}) > ? THEN 1 ELSE 0 END) AS ontrack
+        ", [$today, $today, $soon, $soon])->first();
 
         $summary = [
             'total'   => (int) ($sum->total ?? 0),
@@ -2145,13 +2170,8 @@ class SpvMonitoringController extends Controller
         $list->getCollection()->transform(function ($r) use ($todayTs) {
             $keluar = null;
             $asal   = '-';
-            foreach (
-                [
-                    ['KACS',   $r->tanggal_keluar_gudang],
-                    ['SENTUL', $r->tanggal_keluar_gudang_2],
-                    ['CCIE',   $r->tanggal_keluar_gudang_3],
-                ] as [$nama, $tgl]
-            ) {
+            foreach (self::GUDANG as $s => $nama) {
+                $tgl = $r->{"tanggal_keluar_gudang{$s}"} ?? null;
                 if (!empty($tgl)) {
                     $ts = strtotime($tgl);
                     if ($keluar === null || $ts >= $keluar) {
@@ -2206,24 +2226,6 @@ class SpvMonitoringController extends Controller
 
         return view('monitoring.in_transit', compact('list', 'summary', 'areaList', 'picList', 'formRoute'));
     }
-    private function inTransitSortExpr(string $key): ?string
-    {
-        $k1 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang),''),'1900-01-01')";
-        $k2 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_2),''),'1900-01-01')";
-        $k3 = "COALESCE(NULLIF(TRIM(tanggal_keluar_gudang_3),''),'1900-01-01')";
-        $keluar = "GREATEST({$k1},{$k2},{$k3})";
-        $est    = $this->inTransitEstimasiSql();
-
-        return match ($key) {
-            'no_shipment', 'tujuan', 'area', 'dist_channel', 'ekpedisi', 'mobil',
-            'nama_driver', 'no_pol', 'pic_monitoring', 'remarks' => $key,
-            'gudang_asal'    => '(' . $this->inTransitAsalSql() . ')',
-            'tanggal_keluar' => $keluar,
-            'lama_jalan'     => "DATEDIFF(CURDATE(), DATE({$keluar}))",
-            'estimasi', 'alert' => "DATE({$est})",
-            default          => null,
-        };
-    }
 
     // =====================================================
     // IN TRANSIT (PASURUAN): sudah keluar gudang, belum ada tanggal_tiba
@@ -2241,9 +2243,55 @@ class SpvMonitoringController extends Controller
     private function inTransitEstimasiSqlPasuruan(): string
     {
         return "COALESCE(estimasi_tiba_pasuruan, DATE_ADD(
-        COALESCE(tanggal_keluar_gudang_pasuruan, '1900-01-01'),
-        INTERVAL CAST(COALESCE(NULLIF(TRIM(transport_lead_time_pasuruan),''),0) AS UNSIGNED) DAY
-    ))";
+            COALESCE(tanggal_keluar_gudang_pasuruan, '1900-01-01'),
+            INTERVAL CAST(COALESCE(NULLIF(TRIM(transport_lead_time_pasuruan),''),0) AS UNSIGNED) DAY
+        ))";
+    }
+
+    private function applyInTransitSearchPasuruan($base, string $s)
+    {
+        $s = trim($s);
+        if ($s === '') {
+            return $base;
+        }
+        $like = "%{$s}%";
+
+        $est    = $this->inTransitEstimasiSqlPasuruan();
+        $keluar = 'tanggal_keluar_gudang_pasuruan';
+        $sisa   = "DATEDIFF(DATE({$est}), CURDATE())";
+
+        $exprs = [
+            "'GUDANG'",
+            "DATE_FORMAT({$keluar}, '%d-%m-%Y')",
+            "CONCAT(DATEDIFF(CURDATE(), DATE({$keluar})), ' Hari')",
+            "DATE_FORMAT({$est}, '%d-%m-%Y')",
+            "CASE
+                WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
+                WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
+                ELSE 'ON TRACK' END",
+        ];
+
+        $cols = [
+            'no_shipment_pasuruan',
+            'tujuan_pasuruan',
+            'area_pasuruan',
+            'dist_channel_pasuruan',
+            'ekspedisi_pasuruan',
+            'mobil_pasuruan',
+            'nama_driver_pasuruan',
+            'no_pol_pasuruan',
+            'pic_monitoring_pasuruan',
+            'remarks_pasuruan',
+        ];
+
+        return $base->where(function ($q) use ($cols, $exprs, $like) {
+            foreach ($cols as $col) {
+                $q->orWhere($col, 'like', $like);
+            }
+            foreach ($exprs as $expr) {
+                $q->orWhereRaw("({$expr}) LIKE ?", [$like]);
+            }
+        });
     }
 
     public function inTransitPasuruan(Request $request)
@@ -2280,18 +2328,17 @@ class SpvMonitoringController extends Controller
             });
         }
 
-
-
         // ===== ringkasan =====
         $grouped = DB::table('logistik_pengiriman_pasuruan')
             ->whereIn('id', $this->groupIdsQueryPasuruan($base));
 
         $sum = (clone $grouped)->selectRaw("
-    COUNT(*) AS total,
-    SUM(CASE WHEN DATE({$est}) < ? THEN 1 ELSE 0 END) AS overdue,
-    SUM(CASE WHEN DATE({$est}) BETWEEN ? AND ? THEN 1 ELSE 0 END) AS soon,
-    SUM(CASE WHEN DATE({$est}) > ? THEN 1 ELSE 0 END) AS ontrack
-", [$today, $today, $soon, $soon])->first();
+            COUNT(*) AS total,
+            SUM(CASE WHEN DATE({$est}) < ? THEN 1 ELSE 0 END) AS overdue,
+            SUM(CASE WHEN DATE({$est}) BETWEEN ? AND ? THEN 1 ELSE 0 END) AS soon,
+            SUM(CASE WHEN DATE({$est}) > ? THEN 1 ELSE 0 END) AS ontrack
+        ", [$today, $today, $soon, $soon])->first();
+
         $summary = [
             'total'   => (int) ($sum->total ?? 0),
             'overdue' => (int) ($sum->overdue ?? 0),
@@ -2372,11 +2419,4 @@ class SpvMonitoringController extends Controller
 
         return view('monitoring.in_transit', compact('list', 'summary', 'areaList', 'picList', 'formRoute'));
     }
-
-
-    // =====================================================
-    // SUMMARY AREA
-    // =====================================================
-
-
 }

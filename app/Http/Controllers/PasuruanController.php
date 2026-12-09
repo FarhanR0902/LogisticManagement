@@ -652,7 +652,7 @@ class PasuruanController extends Controller
 
         $query = DB::table('logistik_pengiriman_pasuruan');
         $this->applyFilter($query, $request);
-        $this->limitToUserChannel($query);
+     
 
         return Excel::download(
             new PasuruanExportFull($query),
@@ -667,12 +667,92 @@ class PasuruanController extends Controller
 
         $q = DB::table('logistik_pengiriman_pasuruan');
         $this->applyFilter($q, $request);
-        $this->limitToUserChannel($q);
+       
 
         return Excel::download(
             new PasuruanExportFull($q),
             'Data_Logistik_Pasuruan_' . date('Ymd_His') . '.xlsx'
         );
+    }
+        /**
+     * Lengkapi laporan update per shipment dengan:
+     *  - rincian kirim kontribusi per DO (diambil dari DB setelah import)
+     *  - ringkasan level shipment untuk rumus Optimal
+     */
+    private function enrichUpdateReport(array $ships): array
+    {
+        $names = array_values(array_filter(
+            array_map(fn($s) => (string) ($s['no_shipment'] ?? ''), $ships),
+            'strlen'
+        ));
+        if (!$names) return $ships;
+
+        $n = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
+
+        $byShip = [];
+        foreach (array_chunk($names, 500) as $chunk) {
+            $rows = DB::table('logistik_pengiriman_pasuruan')
+                ->whereIn('no_shipment_pasuruan', $chunk)
+                ->selectRaw("
+                    no_shipment_pasuruan AS ns,
+                    COALESCE(tujuan_pasuruan,'') AS tj,
+                    COALESCE(NULLIF(TRIM(no_delivery_pasuruan),''),'-') AS no_do,
+                    {$n('total_kubik_pasuruan')} AS kubik,
+                    {$n('kirim_kontribusi_pasuruan')} AS kk
+                ")
+                ->orderBy('id')
+                ->get();
+
+            foreach ($rows as $r) {
+                $byShip[(string) $r->ns][] = $r;
+            }
+        }
+
+        foreach ($ships as $i => $s) {
+            $ns   = (string) ($s['no_shipment'] ?? '');
+            $rows = collect($byShip[$ns] ?? []);
+
+            // ---- rincian kontribusi per DO ----
+            $totalKubik = (float) $rows->sum('kubik');
+            $cnt        = max(1, $rows->count());
+            $detail     = [];
+            foreach ($rows as $r) {
+                $detail[] = [
+                    'tujuan'     => (string) $r->tj,
+                    'no_do'      => (string) $r->no_do,
+                    'kubik'      => (float) $r->kubik,
+                    'share'      => $totalKubik > 0 ? (float) $r->kubik / $totalKubik : 1 / $cnt,
+                    'kontribusi' => (float) $r->kk,
+                ];
+            }
+            $ships[$i]['rincian'] = [
+                'total_kubik'  => $totalKubik,
+                'jml_do'       => $rows->count(),
+                'detail'       => array_slice($detail, 0, 80),
+                'detail_total' => count($detail),
+            ];
+
+            // ---- ringkasan level shipment (dasar Optimal) ----
+            $hasil      = $s['hasil'] ?? [];
+            $sumKubik   = array_sum(array_column($hasil, 'sum_kubik'));
+            $sumTonase  = array_sum(array_column($hasil, 'sum_tonase'));
+            $kubikasi   = $hasil ? max(array_map(fn($h) => (float) ($h['kubikasi'] ?? 0), $hasil)) : 0;
+            $tonaseCap  = $hasil ? max(array_map(fn($h) => (float) ($h['tonase'] ?? 0), $hasil)) : 0;
+            $pctK = $kubikasi > 0 ? $sumKubik / $kubikasi * 100 : null;
+            $pctT = $tonaseCap > 0 ? $sumTonase / $tonaseCap * 100 : null;
+
+            $ships[$i]['ringkas'] = [
+                'sum_kubik'  => $sumKubik,
+                'sum_tonase' => $sumTonase,
+                'kubikasi'   => $kubikasi,
+                'tonase'     => $tonaseCap,
+                'pct_kubik'  => $pctK,
+                'pct_tonase' => $pctT,
+                'optimal'    => ($pctK !== null && $pctK >= 85) || ($pctT !== null && $pctT >= 85),
+            ];
+        }
+
+        return $ships;
     }
 
     // =====================================================
@@ -688,8 +768,14 @@ class PasuruanController extends Controller
             'file' => 'required|mimes:xlsx,xls,csv',
         ]);
 
-        $import = new UpdateQtyPgiPasuruanImport();
-        Excel::import($import, $request->file('file'));
+               $import = new UpdateQtyPgiPasuruanImport();
+
+        try {
+            Excel::import($import, $request->file('file'));
+        } catch (\Throwable $e) {
+            report($e);
+            return redirect()->back()->with('import_error', 'Update gagal total: ' . $e->getMessage());
+        }
 
         Cache::forget('pasuruan_shipment_agg');
 
@@ -715,49 +801,72 @@ class PasuruanController extends Controller
 
         return redirect()->back()
             ->with('success', $message)
-            ->with('not_found_list', $notFound);
+            ->with('not_found_list', $notFound)
+            ->with('update_result', [
+                'row_total'    => $import->getRowReportTotal(),
+                'rows'         => $import->getRowReport(),
+                               'shipments'    => $this->enrichUpdateReport($import->getShipReport()),
+                'ship_summary' => $import->getShipSummary(),
+                'step_errors'  => $import->getStepErrors(),
+                'dropped_cols' => $import->getDroppedCols(),
+                'tarif_miss'   => array_slice($import->getTarifNotFound(), 0, 100),
+            ]);
     }
 
- public function import(Request $request)
-{
-    set_time_limit(0);
-    ini_set('memory_limit', '2G');
+    public function import(Request $request)
+    {
+        set_time_limit(0);
+        ini_set('memory_limit', '2G');
 
-    $request->validate([
-        'file' => 'required|mimes:xlsx,xls,csv',
-    ]);
+        $request->validate([
+            'file' => 'required|mimes:xlsx,xls,csv',
+        ]);
 
-    $import = new LogistikPasuruanImport;
+        // checkbox "Timpa data yang sudah ada": tidak dicentang = DO yang sudah ada dilewati
+        $import = new LogistikPasuruanImport($request->boolean('update_existing'));
 
-    try {
-        Excel::import($import, $request->file('file'));
-    } catch (\Throwable $e) {
-        report($e);
+        try {
+            Excel::import($import, $request->file('file'));
+        } catch (\Throwable $e) {
+            report($e);
+            return redirect()
+                ->route('pasuruan.dataLogistik')
+                ->with('import_error', 'Import gagal: ' . $e->getMessage());
+        }
+
+        $this->invalidatePlannerAreaCachePasuruan();
+        Cache::forget('pasuruan_shipment_agg');
+
         return redirect()
             ->route('pasuruan.dataLogistik')
-            ->with('import_error', 'Import gagal: ' . $e->getMessage());
+            ->with('import_result', [
+                                'row_warnings'       => $import->getRowWarnings(),
+                'row_warnings_total' => $import->getRowWarningsTotal(),
+                'no_biaya'           => $import->getNoBiaya(),
+                                'berbeda'          => $import->getDifferCount(),
+                'new_rows'         => $import->getNewRows(),
+                'new_rows_total'   => $import->getNewRowsTotal(),
+                'missing_rows'     => $import->getMissingRows(),
+                'missing_total'    => $import->getMissingTotal(),
+                'success'          => $import->getImportedCount(),
+                'inserted'         => $import->getInsertedCount(),
+                'updated'          => $import->getUpdatedCount(),
+                'unchanged'        => $import->getUnchangedCount(),
+                'skipped'          => $import->getSkippedCount(),
+                'skipped_existing' => $import->getSkippedExistingCount(),   // BARU
+                'shipments'        => $import->getShipmentsCount(),         // BARU
+                'by_date'          => $import->getByDate(),                 // BARU
+                'changes'          => $import->getChanges(),                // BARU
+                'changes_total'    => $import->getChangesTotal(),           // BARU
+                'skipped_rows'     => $import->getSkippedRows(),
+                'failed'           => $import->getFailedCount(),
+                             'failed_list'      => array_slice($import->getFailedList(), 0, 100),
+                'no_lead_time'     => array_slice($import->getNoLeadTime(), 0, 50),
+                'unmatched_tujuan' => array_slice(array_values($import->getUnmatchedTujuan()), 0, 50),
+                'ignored_headers'  => $import->getIgnoredHeaders(),
+                'biaya_conflict'   => array_slice($import->getBiayaConflict(), 0, 50),
+            ]);
     }
-
-    $this->invalidatePlannerAreaCachePasuruan();
-    Cache::forget('pasuruan_shipment_agg');
-
-    return redirect()
-        ->route('pasuruan.dataLogistik')
-        ->with('import_result', [
-            'success'          => $import->getImportedCount(),
-            'inserted'         => $import->getInsertedCount(),
-            'updated'          => $import->getUpdatedCount(),
-            'unchanged'        => $import->getUnchangedCount(),
-            'skipped'          => $import->getSkippedCount(),
-            'skipped_rows'     => $import->getSkippedRows(),
-            'failed'           => $import->getFailedCount(),
-            'failed_list'      => array_slice($import->getFailedList(), 0, 50),
-            'no_lead_time'     => array_slice($import->getNoLeadTime(), 0, 50),
-            'unmatched_tujuan' => array_slice(array_values($import->getUnmatchedTujuan()), 0, 50),
-            'ignored_headers'  => $import->getIgnoredHeaders(),
-            'biaya_conflict'   => array_slice($import->getBiayaConflict(), 0, 50),
-        ]);
-}
 
     // ============================================================
     // FILTER TERPUSAT
@@ -823,7 +932,7 @@ class PasuruanController extends Controller
         $basis = $request->input('tgl_basis') ?: 'periode_shipment_pasuruan';
 
         $periode = array_values(array_filter((array) $request->input('periode', []), 'strlen'));
-        if ($periode && $basis === 'periode_shipment_pasuruan') {
+if ($periode) {   // sebelumnya: if ($periode && $basis === 'periode_shipment_pasuruan')
             $query->whereIn('periode_shipment_pasuruan', $periode);
         }
 

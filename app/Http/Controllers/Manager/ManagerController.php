@@ -34,7 +34,7 @@ class ManagerController extends Controller
 
 
     /** default tampilan: periode_shipment mulai dari bulan ini (format YYYY-MM) */
-    private const PERIODE_DEFAULT_MULAI = '2026-11';
+    private const PERIODE_DEFAULT_MULAI = '2026-12';
 
     /** default aktif kalau user belum pilih filter periode/tanggal apa pun */
     private function periodeDefaultAktif(Request $request): bool
@@ -130,11 +130,11 @@ class ManagerController extends Controller
 
     private function dashboardData(Request $request): array
     {
-        $base = DB::table('logistik_pengiriman');
+        $base = $this->tabelJkt('logistik_pengiriman');
         $this->applyFilter($base, $request);
 
         // 1 baris wakil per shipment + tujuan (JOIN, bukan IN-subquery)
-        $grouped = DB::table('logistik_pengiriman as l')
+        $grouped = $this->tabelJkt('logistik_pengiriman as l')
             ->joinSub($this->groupIdsQuery($base), 'r', 'r.id', '=', 'l.id');
 
         // ===== semua hitungan KPI dalam 1 query =====
@@ -171,7 +171,7 @@ class ManagerController extends Controller
 
         // ===== dropdown (cache) =====
         $list_dist_channel = Cache::remember('mgr.dist_channel', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman')
+        $this->tabelJkt('logistik_pengiriman')
             ->select('dist_channel')
             ->whereNotNull('dist_channel')
             ->distinct()->orderBy('dist_channel')->get());
@@ -204,7 +204,7 @@ class ManagerController extends Controller
 
         // pulau: basenya tanpa filter pulau, jadi query sendiri
         $reqTanpaPulau = $request->duplicate($request->except('pulau'));
-        $basePulau     = $this->applyFilter(DB::table('logistik_pengiriman'), $reqTanpaPulau);
+        $basePulau     = $this->applyFilter($this->tabelJkt('logistik_pengiriman'), $reqTanpaPulau);
         $grpPulau      = $this->grupBiayaQuery($basePulau);
 
         $summary_pulau = DB::query()->fromSub($grpPulau, 'g')
@@ -343,7 +343,7 @@ class ManagerController extends Controller
         $filter = $this->slaDelayQuery();
         $this->applyFilter($filter, $request);
 
-        $list = DB::table('logistik_pengiriman')
+        $list = $this->tabelJkt('logistik_pengiriman')
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderBy('tanggal_naik_logistik', 'DESC')
             ->orderBy('no_shipment')
@@ -354,7 +354,7 @@ class ManagerController extends Controller
         $list_area = Cache::remember('mgr.area', self::CACHE_LIST, fn() => $this->getArea());
 
         $list_dist_channel = Cache::remember('mgr.dist_channel', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman')
+        $this->tabelJkt('logistik_pengiriman')
             ->select('dist_channel')->whereNotNull('dist_channel')
             ->distinct()->orderBy('dist_channel')->get());
 
@@ -368,7 +368,7 @@ class ManagerController extends Controller
 
     private function slaDelayQuery()
     {
-        return DB::table('logistik_pengiriman')
+        return $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('rencana_kirim')
             ->whereRaw("TRIM(rencana_kirim) <> ''")
             ->whereNotNull('tanggal_dpt_unit')
@@ -380,16 +380,16 @@ class ManagerController extends Controller
 
     public function PasuruandataLogistik()
     {
-        $logistik = LogistikPengirimanPasuruan::orderByDesc('id')->get();
+        $logistik = $this->modelPas()->orderByDesc('id')->get();
 
-        $planners = LogistikPengirimanPasuruan::select('planner_pasuruan')
+        $planners = $this->modelPas()->select('planner_pasuruan')
             ->whereNotNull('planner_pasuruan')
             ->where('planner_pasuruan', '!=', '')
             ->distinct()
             ->orderBy('planner_pasuruan')
             ->pluck('planner_pasuruan');
 
-        $areas = LogistikPengirimanPasuruan::select('area_pasuruan')
+        $areas = $this->modelPas()->select('area_pasuruan')
             ->whereNotNull('area_pasuruan')
             ->where('area_pasuruan', '!=', '')
             ->distinct()
@@ -407,7 +407,7 @@ class ManagerController extends Controller
         $filled = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
         $empty  = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
 
-        $q = DB::table('logistik_pengiriman')
+        $q = $this->tabelJkt('logistik_pengiriman')
             ->whereRaw($empty('tanggal_tiba'));
 
         $q->whereRaw('(' . implode(' OR ', [
@@ -470,7 +470,7 @@ class ManagerController extends Controller
             });
         }
 
-        $grouped = DB::table('logistik_pengiriman')->whereIn('id', $this->groupIdsQuery($base));
+        $grouped = $this->tabelJkt('logistik_pengiriman')->whereIn('id', $this->groupIdsQuery($base));
 
         $sum = (clone $grouped)->selectRaw("
             COUNT(*) AS total,
@@ -550,11 +550,11 @@ class ManagerController extends Controller
         });
 
         $areaList = Cache::remember('mgr.area_list', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman')
+        $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('area')->distinct()->orderBy('area')->pluck('area'));
 
         $picList = Cache::remember('mgr.pic_list', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman')
+        $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('pic_monitoring')->distinct()->orderBy('pic_monitoring')->pluck('pic_monitoring'));
 
         $formRoute = route('manager.intransit');
@@ -624,7 +624,7 @@ class ManagerController extends Controller
             if ($from) $query->whereDate('tanggal_shipment', '>=', $from);
             if ($to)   $query->whereDate('tanggal_shipment', '<=', $to);
 
-            // default: mulai November kalau user belum pilih filter periode/tanggal
+            // default: mulai Desember kalau user belum pilih filter periode/tanggal
             if ($defaultPeriode && $this->periodeDefaultAktif($request)) {
                 $this->whereDefaultPeriode($query, 'periode_shipment');
             }
@@ -650,7 +650,7 @@ class ManagerController extends Controller
     }
     private function getArea()
     {
-        return DB::table('logistik_pengiriman')
+        return $this->tabelJkt('logistik_pengiriman')
             ->select('area')
             ->whereNotNull('area')
             ->groupBy('area')
@@ -809,7 +809,7 @@ class ManagerController extends Controller
     */
     public function gudangDelay(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->where(function ($q) {
                 $q->whereNull('rencana_kirim')
                     ->orWhere('rencana_kirim', '')
@@ -819,7 +819,7 @@ class ManagerController extends Controller
 
         $this->applyFilter($filter, $request);
 
-        $logistik = DB::table('logistik_pengiriman')
+        $logistik = $this->tabelJkt('logistik_pengiriman')
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderBy('tanggal_naik_logistik', 'DESC')
             ->orderBy('no_shipment')
@@ -831,7 +831,7 @@ class ManagerController extends Controller
 
     public function gudangOntime(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->where(function ($q) {
                 $q->whereNotNull('tanggal_tiba_gudang')
                     ->orWhereNotNull('tanggal_tiba_gudang_2')
@@ -840,7 +840,7 @@ class ManagerController extends Controller
 
         $this->applyFilter($filter, $request);
 
-        $list = DB::table('logistik_pengiriman')
+        $list = $this->tabelJkt('logistik_pengiriman')
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderBy('no_shipment')
             ->orderBy('tujuan')
@@ -875,14 +875,14 @@ class ManagerController extends Controller
 
     public function tujuanOntime(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('tanggal_tiba')
             ->whereNotNull('estimasi_tiba')
             ->whereRaw("DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) <= 0");
 
         $this->applyFilter($filter, $request);
 
-        $logistik = DB::table('logistik_pengiriman')
+        $logistik = $this->tabelJkt('logistik_pengiriman')
             ->selectRaw("logistik_pengiriman.*, estimasi_tiba AS tanggal_estimasi, 'On Time' AS sla_tiba")
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderByDesc('tanggal_tiba')
@@ -895,14 +895,14 @@ class ManagerController extends Controller
 
     public function tujuanDelay(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('tanggal_tiba')
             ->whereNotNull('estimasi_tiba')
             ->whereRaw("DATEDIFF(DATE(tanggal_tiba), DATE(estimasi_tiba)) > 0");
 
         $this->applyFilter($filter, $request);
 
-        $logistik = DB::table('logistik_pengiriman')
+        $logistik = $this->tabelJkt('logistik_pengiriman')
             ->selectRaw("logistik_pengiriman.*, estimasi_tiba AS tanggal_estimasi, 'Delay' AS sla_tiba")
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderBy('no_shipment')
@@ -915,7 +915,7 @@ class ManagerController extends Controller
 
     public function bongkarOntime(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('tanggal_bongkar')
             ->where('tanggal_bongkar', '!=', '1899-12-31 00:00:00')
             ->where(function ($q) {
@@ -924,7 +924,7 @@ class ManagerController extends Controller
 
         $this->applyFilter($filter, $request);
 
-        $list = DB::table('logistik_pengiriman')
+        $list = $this->tabelJkt('logistik_pengiriman')
             ->selectRaw("logistik_pengiriman.*, 'On Time' AS sla_bongkar")
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderByDesc('tanggal_bongkar')
@@ -937,14 +937,14 @@ class ManagerController extends Controller
 
     public function bongkarDelay(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman')
+        $filter = $this->tabelJkt('logistik_pengiriman')
             ->whereNotNull('tanggal_bongkar')
             ->where('tanggal_bongkar', '!=', '1899-12-31 00:00:00')
             ->where('overstay_days', '>', 0);
 
         $this->applyFilter($filter, $request);
 
-        $list = DB::table('logistik_pengiriman')
+        $list = $this->tabelJkt('logistik_pengiriman')
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderByDesc('tanggal_bongkar')
             ->orderBy('no_shipment')
@@ -956,10 +956,10 @@ class ManagerController extends Controller
 
     public function summaryTotal(Request $request)
     {
-        $filter = DB::table('logistik_pengiriman');
+        $filter = $this->tabelJkt('logistik_pengiriman');
         $this->applyFilter($filter, $request);
 
-        $logistik = DB::table('logistik_pengiriman')
+        $logistik = $this->tabelJkt('logistik_pengiriman')
             ->whereIn('id', $this->groupIdsQuery($filter))
             ->orderBy('no_shipment')
             ->orderBy('tujuan')
@@ -970,7 +970,7 @@ class ManagerController extends Controller
 
     public function summaryArea(Request $request)
     {
-        $query = DB::table('logistik_pengiriman');
+        $query = $this->tabelJkt('logistik_pengiriman');
         $this->applyFilter($query, $request);
 
         $grp = $this->grupBiayaQuery($query);
@@ -1081,7 +1081,7 @@ class ManagerController extends Controller
 
     private function inTransitQueryPasuruan()
     {
-        return $this->whereInTransitPasuruan(DB::table('logistik_pengiriman_pasuruan'));
+        return $this->whereInTransitPasuruan($this->tabelPas('logistik_pengiriman_pasuruan'));
     }
 
     private function inTransitEstimasiSqlPasuruan(): string
@@ -1192,7 +1192,7 @@ class ManagerController extends Controller
     private function listAreaPasuruan()
     {
         return Cache::remember('mgr.pas.area_list', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman_pasuruan')
+        $this->tabelPas('logistik_pengiriman_pasuruan')
             ->select('area_pasuruan as area')
             ->whereNotNull('area_pasuruan')
             ->where('area_pasuruan', '!=', '')
@@ -1325,7 +1325,7 @@ class ManagerController extends Controller
     /** Query dasar tiap KPI. Dipakai halaman list. */
     private function kpiQueryPasuruan(string $kpi)
     {
-        $q = DB::table('logistik_pengiriman_pasuruan');
+        $q = $this->tabelPas('logistik_pengiriman_pasuruan');
         $c = $this->kpiConditionsPasuruan();
 
         if (isset($c[$kpi])) {
@@ -1340,7 +1340,7 @@ class ManagerController extends Controller
     {
         $filter = $this->applyFilterPasuruan($this->kpiQueryPasuruan($kpi), $request);
 
-        $q = DB::table('logistik_pengiriman_pasuruan')
+        $q = $this->tabelPas('logistik_pengiriman_pasuruan')
             ->whereIn('id', $this->groupIdsQueryPasuruan($filter));
 
         if ($kpi === 'gudang_ontime') {
@@ -1444,10 +1444,10 @@ class ManagerController extends Controller
 
     private function dashboardPasuruanData(Request $request): array
     {
-        $base = DB::table('logistik_pengiriman_pasuruan');
+        $base = $this->tabelPas('logistik_pengiriman_pasuruan');
         $this->applyFilterPasuruan($base, $request);
 
-        $grouped = DB::table('logistik_pengiriman_pasuruan as l')
+        $grouped = $this->tabelPas('logistik_pengiriman_pasuruan as l')
             ->joinSub($this->groupIdsQueryPasuruan($base), 'r', 'r.id', '=', 'l.id');
 
         // ===== semua hitungan KPI dalam 1 query =====
@@ -1491,7 +1491,7 @@ class ManagerController extends Controller
 
         // ===== dropdown (cache) =====
         $list_dist_channel = Cache::remember('mgr.pas.dist_channel', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman_pasuruan')
+        $this->tabelPas('logistik_pengiriman_pasuruan')
             ->select('dist_channel_pasuruan')
             ->whereNotNull('dist_channel_pasuruan')
             ->distinct()->orderBy('dist_channel_pasuruan')->get());
@@ -1616,7 +1616,7 @@ class ManagerController extends Controller
             });
         }
 
-        $grouped = DB::table('logistik_pengiriman_pasuruan')
+        $grouped = $this->tabelPas('logistik_pengiriman_pasuruan')
             ->whereIn('id', $this->groupIdsQueryPasuruan($base));
 
         $sum = (clone $grouped)->selectRaw("
@@ -1692,11 +1692,11 @@ class ManagerController extends Controller
         });
 
         $areaList = Cache::remember('mgr.pas.area_plain', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman_pasuruan')
+        $this->tabelPas('logistik_pengiriman_pasuruan')
             ->whereNotNull('area_pasuruan')->distinct()->orderBy('area_pasuruan')->pluck('area_pasuruan'));
 
         $picList = Cache::remember('mgr.pas.pic_list', self::CACHE_LIST, fn() =>
-        DB::table('logistik_pengiriman_pasuruan')
+        $this->tabelPas('logistik_pengiriman_pasuruan')
             ->whereNotNull('pic_monitoring_pasuruan')->distinct()->orderBy('pic_monitoring_pasuruan')->pluck('pic_monitoring_pasuruan'));
 
         return view('monitoring.in_transit', [
@@ -1727,7 +1727,7 @@ class ManagerController extends Controller
             'list'              => $list,
             'list_area'         => $this->listAreaPasuruan(),
             'list_dist_channel' => Cache::remember('mgr.pas.dist_channel_generic', self::CACHE_LIST, fn() =>
-            DB::table('logistik_pengiriman_pasuruan')
+            $this->tabelPas('logistik_pengiriman_pasuruan')
                 ->select('dist_channel_pasuruan as dist_channel')
                 ->whereNotNull('dist_channel_pasuruan')
                 ->distinct()->orderBy('dist_channel_pasuruan')->get()),
@@ -1763,7 +1763,7 @@ class ManagerController extends Controller
         $areas    = $this->cachedListPasuruanManager('area_pasuruan');
 
         $periodeList = Cache::remember('manager_pasuruan_list_periode', 3600, function () {
-            return DB::table('logistik_pengiriman_pasuruan')
+            return $this->tabelPas('logistik_pengiriman_pasuruan')
                 ->select('periode_shipment_pasuruan')
                 ->whereNotNull('periode_shipment_pasuruan')
                 ->where('periode_shipment_pasuruan', '!=', '')
@@ -1777,7 +1777,7 @@ class ManagerController extends Controller
 
     public function dataLogistikPasuruanAjax(Request $request)
     {
-        $query = LogistikPengirimanPasuruan::query();
+        $query = $this->modelPas();
 
         // filter dari link dashboard (referer) sebagai dasar, filter dropdown di halaman menimpanya
         $own = array_filter(
@@ -1827,7 +1827,7 @@ class ManagerController extends Controller
             $recordsFiltered = $recordsTotal;
         }
 
-        $query = LogistikPengirimanPasuruan::query()
+        $query = $this->modelPas()
             ->whereIn('id', $this->groupIdsQueryPasuruan($query));
 
         // sorting: pakai columns[i][name] (whitelist), fallback ke index
@@ -2068,7 +2068,7 @@ $estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
 
         if ($shipments->isEmpty()) return [];
 
-        return LogistikPengirimanPasuruan::query()
+        return $this->modelPas()
             ->whereIn('no_shipment_pasuruan', $shipments)
             ->select(
                 'no_shipment_pasuruan',
@@ -2100,7 +2100,7 @@ $estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
             'tujuan'      => 'nullable|string',
         ]);
 
-        $q = LogistikPengirimanPasuruan::query()
+        $q = $this->modelPas()
             ->where('no_shipment_pasuruan', $request->no_shipment);
 
         $tujuan = (string) $request->tujuan;
@@ -2137,7 +2137,7 @@ $estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
     private function cachedListPasuruanManager(string $column)
     {
         return Cache::remember("manager_pasuruan_list_{$column}", 3600, function () use ($column) {
-            return DB::table('logistik_pengiriman_pasuruan')
+            return $this->tabelPas('logistik_pengiriman_pasuruan')
                 ->select($column)->whereNotNull($column)->where($column, '!=', '')
                 ->distinct()->orderBy($column)->pluck($column);
         });
@@ -2358,5 +2358,26 @@ $estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
         if ($slaTiba === 'DELAY'   && $slaBongkar === 'DELAY')   return '<span class="badge badge-danger">🔥 Delivered Delay</span>';
 
         return '<span class="badge badge-secondary">⏳ Belum Selesai</span>';
+    }
+
+    /** batas awal data: periode shipment Desember 2026 */
+    private function batasPeriode($query, string $kolom = 'periode_shipment')
+    {
+        return $query->whereRaw("STR_TO_DATE(CONCAT('01-', {$kolom}), '%d-%m-%Y') >= '2026-12-01'");
+    }
+
+    private function tabelJkt(string $tabel)
+    {
+        return $this->batasPeriode(DB::table($tabel));
+    }
+
+    private function tabelPas(string $tabel)
+    {
+        return $this->batasPeriode(DB::table($tabel), 'periode_shipment_pasuruan');
+    }
+
+    private function modelPas()
+    {
+        return $this->batasPeriode(LogistikPengirimanPasuruan::query(), 'periode_shipment_pasuruan');
     }
 }

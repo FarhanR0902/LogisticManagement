@@ -25,8 +25,8 @@ class SalesGabunganController extends GabunganController
     protected bool $dashboardCepat = false;
 
     // periode default Sales (format di DB: "MM-YYYY")
-    private const PERIODE_SHIPMENT = '11-2026';
-
+   // periode default Sales (format di DB: "MM-YYYY")
+private const PERIODE_SHIPMENT = '12-2026';   // sebelumnya '11-2026'
     private const MODERN_MARKET_CHANNELS = [
         'MT - Minimarket', 'MT - Supermarket', 'MT - Lokal', 'MT - Hypermarket', 'MT - Ecommerce',
     ];

@@ -21,7 +21,7 @@ use Carbon\Carbon;
 
 class LogistikController extends Controller
 {
-    private const PERIODE_SALES = '11-2026';
+    private const PERIODE_SALES = '12-2026';
 
     private const PULAU_MAP = [
         'JAWA'       => ['JABODEBEK', 'BANTEN', 'JAWA_BARAT', 'JAWA_TENGAH', 'JAWA_TIMUR', 'YOGYAKARTA'],
@@ -201,36 +201,36 @@ class LogistikController extends Controller
     /**
      * Filter tanggal dari dropdown halaman: periode + bulan + tahun.
      */
-  private function applyTanggalFilter($query, Request $request)
-{
-    $col   = $this->resolveTanggalColumn($request->input('tgl_basis'));
-    $month = $request->input('month');
-    $year  = $request->input('year');
+    private function applyTanggalFilter($query, Request $request)
+    {
+        $col   = $this->resolveTanggalColumn($request->input('tgl_basis'));
+        $month = $request->input('month');
+        $year  = $request->input('year');
 
-    // dukung "2026-11" (input type=month) maupun "11"
-    if ($month && preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
-        $year  = $year ?: $m[1];
-        $month = $m[2];
+        // dukung "2026-11" (input type=month) maupun "11"
+        if ($month && preg_match('/^(\d{4})-(\d{2})$/', $month, $m)) {
+            $year  = $year ?: $m[1];
+            $month = $m[2];
+        }
+
+        // ===== FILTER PERIODE SHIPMENT (string "MM-YYYY"), boleh satu atau banyak =====
+        $periode = array_values(array_filter(
+            (array) $request->input('periode', []),
+            fn($p) => is_string($p) && preg_match('/^\d{2}-\d{4}$/', $p)
+        ));
+        if (!empty($periode)) {
+            $query->whereIn('periode_shipment', $periode);
+        }
+
+        return $this->applyDateRange(
+            $query,
+            $col,
+            $request->input('date_from'),
+            $request->input('date_to'),
+            $month ?: null,
+            $year ?: null
+        );
     }
-
-    // ===== FILTER PERIODE SHIPMENT (string "MM-YYYY"), boleh satu atau banyak =====
-    $periode = array_values(array_filter(
-        (array) $request->input('periode', []),
-        fn($p) => is_string($p) && preg_match('/^\d{2}-\d{4}$/', $p)
-    ));
-    if (!empty($periode)) {
-        $query->whereIn('periode_shipment', $periode);
-    }
-
-    return $this->applyDateRange(
-        $query,
-        $col,
-        $request->input('date_from'),
-        $request->input('date_to'),
-        $month ?: null,
-        $year ?: null
-    );
-}
     /* =========================================================
      * ROLE SALES
      * ========================================================= */
@@ -241,10 +241,14 @@ class LogistikController extends Controller
 
     private function filterPeriodeSales($query)
     {
-        if ($this->isSales()) {
-            $query->where('periode_shipment', self::PERIODE_SALES);
-        }
-        return $query;
+        if (!$this->isSales()) return $query;
+
+        $p = array_filter(
+            (array) request('periode'),
+            fn($v) => is_string($v) && preg_match('/^\d{2}-\d{4}$/', $v)
+        );
+
+        return $query->whereIn('periode_shipment', $p ?: [self::PERIODE_SALES]);
     }
 
     /* =========================================================
@@ -260,6 +264,8 @@ class LogistikController extends Controller
 
     private function filterByDistChannel($query)
     {
+        $this->batasPeriode($query);
+
         $u = auth()->user();
 
         $isMM = $u && (
@@ -567,281 +573,286 @@ class LogistikController extends Controller
     /* =========================================================
      * EXPORT EXCEL
      * ========================================================= */
-//     public function export(Request $request)
-//     {
-//         set_time_limit(0);
+    //     public function export(Request $request)
+    //     {
+    //         set_time_limit(0);
 
-//         // ---------- 1. BANGUN QUERY + SEMUA FILTER ----------
-//         $query = $this->newQuery();
+    //         // ---------- 1. BANGUN QUERY + SEMUA FILTER ----------
+    //         $query = $this->newQuery();
 
-//         $this->filterByDistChannel($query);        // hak akses user
-//         $this->applyTanggalFilter($query, $request); // date_from, date_to, month, year, tgl_basis
+    //         $this->filterByDistChannel($query);        // hak akses user
+    //         $this->applyTanggalFilter($query, $request); // date_from, date_to, month, year, tgl_basis
 
-//         if ($request->filled('pic_monitoring')) {
-//             $query->where('pic_monitoring', $request->pic_monitoring);
-//         }
+    //         if ($request->filled('pic_monitoring')) {
+    //             $query->where('pic_monitoring', $request->pic_monitoring);
+    //         }
 
-//         $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
-//         if (!empty($areas)) {
-//             $query->whereIn('area', $areas);
-//         }
+    //         $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
+    //         if (!empty($areas)) {
+    //             $query->whereIn('area', $areas);
+    //         }
 
-//         if ($request->filled('dist_channel')) {
-//             $query->where('dist_channel', $request->dist_channel);
-//         }
+    //         if ($request->filled('dist_channel')) {
+    //             $query->where('dist_channel', $request->dist_channel);
+    //         }
 
-//         if ($request->filled('pulau') && isset(self::PULAU_MAP[$request->pulau])) {
-//             $query->whereIn('area', self::PULAU_MAP[$request->pulau]);
-//         }
+    //         if ($request->filled('pulau') && isset(self::PULAU_MAP[$request->pulau])) {
+    //             $query->whereIn('area', self::PULAU_MAP[$request->pulau]);
+    //         }
 
-//         // ---------- 2. MODE LAPORAN (Ringkasan + slicer), hanya untuk data kecil ----------
-//         if ($request->input('mode') === 'laporan') {
-//             if ((clone $query)->count() <= 25000) {
-//                 return $this->exportLaporan($query);
-//             }
-//             // data terlalu besar -> jatuh ke export streaming di bawah
-//         }
+    //         // ---------- 2. MODE LAPORAN (Ringkasan + slicer), hanya untuk data kecil ----------
+    //         if ($request->input('mode') === 'laporan') {
+    //             if ((clone $query)->count() <= 25000) {
+    //                 return $this->exportLaporan($query);
+    //             }
+    //             // data terlalu besar -> jatuh ke export streaming di bawah
+    //         }
 
-//         // ---------- 3. EXPORT FULL (streaming, memori konstan) ----------
-//         // toBase() = baris stdClass biasa (tanpa model Eloquent), lebih cepat dan hemat memori
-//         $export = new LogistikExportFull($query->toBase());
+    //         // ---------- 3. EXPORT FULL (streaming, memori konstan) ----------
+    //         // toBase() = baris stdClass biasa (tanpa model Eloquent), lebih cepat dan hemat memori
+    //         $export = new LogistikExportFull($query->toBase());
 
-//         return (new \App\Exports\LogistikStreamExport($export))
-//             ->download('data_logistik_full_' . date('Ymd_His') . '.xlsx');
-//     }
+    //         return (new \App\Exports\LogistikStreamExport($export))
+    //             ->download('data_logistik_full_' . date('Ymd_His') . '.xlsx');
+    //     }
 
-//     /** Laporan lama (Ringkasan + slicer), dipindah apa adanya jadi method sendiri */
-//    /** Laporan (Dashboard + Ringkasan + Data) dengan slicer */
-// private function exportLaporan($query)
-// {
-//     ini_set('memory_limit', '2G');
+    //     /** Laporan lama (Ringkasan + slicer), dipindah apa adanya jadi method sendiri */
+    //    /** Laporan (Dashboard + Ringkasan + Data) dengan slicer */
+    // private function exportLaporan($query)
+    // {
+    //     ini_set('memory_limit', '2G');
 
-//     $name = 'laporan_logistik_' . date('Ymd_His') . '.xlsx';
-//     $rel  = 'exports/' . $name;
+    //     $name = 'laporan_logistik_' . date('Ymd_His') . '.xlsx';
+    //     $rel  = 'exports/' . $name;
 
-//     // storage punya tabel sendiri; Data/Ringkasan harus join ke tabel yang sama dengan $query
-//     $tabel = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
+    //     // storage punya tabel sendiri; Data/Ringkasan harus join ke tabel yang sama dengan $query
+    //     $tabel = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
 
-//     Excel::store(
-//         new \App\Exports\LogistikReportExport($query, 'Filter dari halaman Data Logistik', $tabel),
-//         $rel,
-//         'local'
-//     );
-//     $path = Storage::disk('local')->path($rel);
+    //     Excel::store(
+    //         new \App\Exports\LogistikReportExport($query, 'Filter dari halaman Data Logistik', $tabel),
+    //         $rel,
+    //         'local'
+    //     );
+    //     $path = Storage::disk('local')->path($rel);
 
-//     $headings = (new LogistikReportData($query))->headings();
-//     $norm     = fn($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $s));
+    //     $headings = (new LogistikReportData($query))->headings();
+    //     $norm     = fn($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $s));
 
-//     // urutan di sini = urutan slot slicer di Dashboard (kolom A-C)
-//     $wanted = [];
-// foreach ([
-//     'Tahun Shipment', 'Bulan Shipment',
-//     'Area', 'Ekpedisi', 'Dist Channel', 'Planner', 'PIC Monitoring',
-// ] as $w) {
-//         $found = collect($headings)->first(fn($h) => $norm($h) === $norm($w));
-//         $found ? $wanted[] = $found : logger()->warning("Slicer: heading '{$w}' tidak ketemu di sheet Data");
-//     }
+    //     // urutan di sini = urutan slot slicer di Dashboard (kolom A-C)
+    //     $wanted = [];
+    // foreach ([
+    //     'Tahun Shipment', 'Bulan Shipment',
+    //     'Area', 'Ekpedisi', 'Dist Channel', 'Planner', 'PIC Monitoring',
+    // ] as $w) {
+    //         $found = collect($headings)->first(fn($h) => $norm($h) === $norm($w));
+    //         $found ? $wanted[] = $found : logger()->warning("Slicer: heading '{$w}' tidak ketemu di sheet Data");
+    //     }
 
-//     $ok = XlsxSlicerInjector::inject(
-//         $path,
-//         'Dashboard',
-//         $wanted,
-//         \App\Exports\LogistikReportDashboard::slicerSlots()
-//     );
-//     logger()->info('Slicer inject: ' . ($ok ? 'OK' : 'GAGAL'), ['sheet' => 'Dashboard', 'kolom' => $wanted]);
+    //     $ok = XlsxSlicerInjector::inject(
+    //         $path,
+    //         'Dashboard',
+    //         $wanted,
+    //         \App\Exports\LogistikReportDashboard::slicerSlots()
+    //     );
+    //     logger()->info('Slicer inject: ' . ($ok ? 'OK' : 'GAGAL'), ['sheet' => 'Dashboard', 'kolom' => $wanted]);
 
-//     return response()->download($path, $name)->deleteFileAfterSend(true);
-// }
+    //     return response()->download($path, $name)->deleteFileAfterSend(true);
+    // }
 
 
-private const LAPORAN_MAX_ROWS = 40000;
+    private const LAPORAN_MAX_ROWS = 40000;
 
-/**
- * Laporan (Dashboard + Ringkasan + Data + slicer) dibangun lewat PhpSpreadsheet: tiap sel = 1 objek di memori.
- * Di atas batas ini otomatis dipakai mode RINGAN (sheet Data hanya kolom inti + kolom Rk, tanpa [Hitung]).
- * Paksa dengan ?ringan=1 / ?ringan=0.
- */
-private const LAPORAN_RINGAN_MULAI = 5000;
-public function export(Request $request)
-{
-    set_time_limit(0);
-    ini_set('memory_limit', '1G');
-
-    $query = $this->baseFilteredQuery($request);
-
-    // search box dipakai HANYA kalau diisi (applySearch = CAST LIKE ke semua kolom, berat)
-    if (trim((string) $request->input('search.value')) !== '') {
-        $query = $this->applySearch($query, $request);
-    }
-
-    $mode = $request->input('mode');
-
-   if ($mode === 'cek') {
-    return response()->json([
-        'rows'    => $this->exportCount($query, $request, true),   // jumlah grup (batas laporan)
-        'do_rows' => $this->exportCount($query, $request, false),  // jumlah DO (download penuh)
-        'max'     => self::LAPORAN_MAX_ROWS,
-    ]);
-}
-
-if ($mode === 'laporan') {
-    $grup = $this->exportCount($query, $request, true);
-
-    if ($grup <= self::LAPORAN_MAX_ROWS) {
-        $ringan = $request->has('ringan')
-            ? $request->boolean('ringan')
-            : $grup > self::LAPORAN_RINGAN_MULAI;
-
-        return $this->exportLaporan($query, $ringan);
-    }
-}
-
-    // ---------- EXPORT FULL ----------
-    $export           = new LogistikExportFull($query->toBase());
-    $export->tabel    = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
-    $export->skipCalc = $request->boolean('lite');
-
-    if ($request->input('format') === 'csv') {
-        return $this->exportCsv($export);
-    }
-
-    $name = 'data_logistik_full_' . date('Ymd_His') . '.xlsx';
-    Storage::disk('local')->makeDirectory('exports');
-    $path = Storage::disk('local')->path('exports/' . $name);
-
-    $export->writeXlsx($path);   // streaming XML + zip, tanpa PhpSpreadsheet
-
-    return response()->download($path, $name, [
-        'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    ])->deleteFileAfterSend(true);
-}
-
-/** count di-cache 2 menit, supaya cek -> laporan/export tidak count berulang */
-/** count di-cache 2 menit, key dari SQL + binding sehingga semua filter ikut terhitung */
-private function exportCount($query, Request $request, bool $groups = false): int
-{
-    $key = 'cnt' . ($groups ? 'g_' : '_')
-        . md5($query->toSql() . '|' . json_encode($query->getBindings()));
-
-    return (int) Cache::remember($key, 120, fn() => $groups
-        ? $this->countGroups($query)
-        : (clone $query)->count());
-}
-
-/** CSV streaming: mulai download di detik pertama, memori konstan */
-private function exportCsv(LogistikExportFull $export)
-{
-    $export->csv = true;                      // tanggal jadi teks d-m-Y
-    $name = 'data_logistik_' . date('Ymd_His') . '.csv';
-
-    return response()->streamDownload(function () use ($export) {
+    /**
+     * Laporan (Dashboard + Ringkasan + Data + slicer) dibangun lewat PhpSpreadsheet: tiap sel = 1 objek di memori.
+     * Di atas batas ini otomatis dipakai mode RINGAN (sheet Data hanya kolom inti + kolom Rk, tanpa [Hitung]).
+     * Paksa dengan ?ringan=1 / ?ringan=0.
+     */
+    private const LAPORAN_RINGAN_MULAI = 5000;
+    public function export(Request $request)
+    {
         set_time_limit(0);
+        ini_set('memory_limit', '1G');
 
-        $types = $export->colTypes();
-        $ftext = [];
-        foreach ($types as $i => $t) {
-            if ($t === 'ftext') {
-                $ftext[] = $i;               // no_shipment, no_pol, no_do, dst: jaga angka 0 di depan
+        $query = $this->baseFilteredQuery($request);
+
+        // search box dipakai HANYA kalau diisi (applySearch = CAST LIKE ke semua kolom, berat)
+        if (trim((string) $request->input('search.value')) !== '') {
+            $query = $this->applySearch($query, $request);
+        }
+
+        $mode = $request->input('mode');
+
+        if ($mode === 'cek') {
+            return response()->json([
+                'rows'    => $this->exportCount($query, $request, true),   // jumlah grup (batas laporan)
+                'do_rows' => $this->exportCount($query, $request, false),  // jumlah DO (download penuh)
+                'max'     => self::LAPORAN_MAX_ROWS,
+            ]);
+        }
+
+        if ($mode === 'laporan') {
+            $grup = $this->exportCount($query, $request, true);
+
+            if ($grup <= self::LAPORAN_MAX_ROWS) {
+                $ringan = $request->has('ringan')
+                    ? $request->boolean('ringan')
+                    : $grup > self::LAPORAN_RINGAN_MULAI;
+
+                return $this->exportLaporan($query, $ringan);
             }
         }
 
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");         // BOM supaya Excel baca UTF-8
-        fputcsv($out, $export->headings(), ';');
+        // ---------- EXPORT FULL ----------
+        $export           = new LogistikExportFull($query->toBase());
+        $export->tabel    = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
+        $export->skipCalc = $request->boolean('lite');
 
-        $n = 0;
-        foreach ($export->rows() as $r) {
-            $row = $export->map($r);
-
-            foreach ($ftext as $i) {
-                if ($row[$i] !== '') {
-                    $row[$i] = '="' . $row[$i] . '"';
-                }
-            }
-            foreach ($row as $i => $v) {
-                if (is_float($v)) {
-                    $row[$i] = str_replace('.', ',', (string) $v);   // desimal koma (Excel Indonesia)
-                }
-            }
-
-            fputcsv($out, $row, ';');
-
-            if (++$n % 5000 === 0) {
-                if (ob_get_level() > 0) {
-                    @ob_flush();
-                }
-                flush();
-            }
+        if ($request->input('format') === 'csv') {
+            return $this->exportCsv($export);
         }
-        fclose($out);
-    }, $name, [
-        'Content-Type'      => 'text/csv; charset=UTF-8',
-        'X-Accel-Buffering' => 'no',          // nginx jangan buffer
-    ]);
-}
-private function exportLaporan($query, bool $ringan = false)
-{
-    set_time_limit(0);
-    ini_set('memory_limit', '-1');
 
+        $name = 'data_logistik_full_' . date('Ymd_His') . '.xlsx';
+        Storage::disk('local')->makeDirectory('exports');
+        $path = Storage::disk('local')->path('exports/' . $name);
 
-    $name  = 'laporan_logistik_' . date('Ymd_His') . '.xlsx';
-    $rel   = 'exports/' . $name;
-    $tabel = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
+        $export->writeXlsx($path);   // streaming XML + zip, tanpa PhpSpreadsheet
 
-    Excel::store(
-        new \App\Exports\LogistikReportExport($query, 'Filter dari halaman Data Logistik', $tabel, $ringan),
-        $rel,
-        'local'
-    );
-    $path = Storage::disk('local')->path($rel);
-
-    $rep = new LogistikReportData($query);
-    $rep->tabel  = $tabel;
-    $rep->ringan = $ringan;
-    $headings = $rep->headings();
-    $norm = fn($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $s));
-
-    $wanted = [];
-    foreach (['Tahun Shipment', 'Bulan Shipment', 'Area', 'Ekpedisi', 'Dist Channel', 'Planner', 'PIC Monitoring'] as $w) {
-        $found = collect($headings)->first(fn($h) => $norm($h) === $norm($w));
-        $found ? $wanted[] = $found : logger()->warning("Slicer: heading '{$w}' tidak ketemu di sheet Data");
+        return response()->download($path, $name, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
     }
 
-    $ok = XlsxSlicerInjector::inject($path, 'Dashboard', $wanted, \App\Exports\LogistikReportDashboard::slicerSlots());
-    logger()->info('Slicer inject: ' . ($ok ? 'OK' : 'GAGAL'), ['sheet' => 'Dashboard', 'kolom' => $wanted]);
+    /** count di-cache 2 menit, supaya cek -> laporan/export tidak count berulang */
+    /** count di-cache 2 menit, key dari SQL + binding sehingga semua filter ikut terhitung */
+    private function exportCount($query, Request $request, bool $groups = false): int
+    {
+        $key = 'cnt' . ($groups ? 'g_' : '_')
+            . md5($query->toSql() . '|' . json_encode($query->getBindings()));
 
-    return response()->download($path, $name)->deleteFileAfterSend(true);
-}
+        return (int) Cache::remember($key, 120, fn() => $groups
+            ? $this->countGroups($query)
+            : (clone $query)->count());
+    }
+
+    /** CSV streaming: mulai download di detik pertama, memori konstan */
+    private function exportCsv(LogistikExportFull $export)
+    {
+        $export->csv = true;                      // tanggal jadi teks d-m-Y
+        $name = 'data_logistik_' . date('Ymd_His') . '.csv';
+
+        return response()->streamDownload(function () use ($export) {
+            set_time_limit(0);
+
+            $types = $export->colTypes();
+            $ftext = [];
+            foreach ($types as $i => $t) {
+                if ($t === 'ftext') {
+                    $ftext[] = $i;               // no_shipment, no_pol, no_do, dst: jaga angka 0 di depan
+                }
+            }
+
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");         // BOM supaya Excel baca UTF-8
+            fputcsv($out, $export->headings(), ';');
+
+            $n = 0;
+            foreach ($export->rows() as $r) {
+                $row = $export->map($r);
+
+                foreach ($ftext as $i) {
+                    if ($row[$i] !== '') {
+                        $row[$i] = '="' . $row[$i] . '"';
+                    }
+                }
+                foreach ($row as $i => $v) {
+                    if (is_float($v)) {
+                        $row[$i] = str_replace('.', ',', (string) $v);   // desimal koma (Excel Indonesia)
+                    }
+                }
+
+                fputcsv($out, $row, ';');
+
+                if (++$n % 5000 === 0) {
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
+                    flush();
+                }
+            }
+            fclose($out);
+        }, $name, [
+            'Content-Type'      => 'text/csv; charset=UTF-8',
+            'X-Accel-Buffering' => 'no',          // nginx jangan buffer
+        ]);
+    }
+    private function exportLaporan($query, bool $ringan = false)
+    {
+        set_time_limit(0);
+        ini_set('memory_limit', '-1');
+
+
+        $name  = 'laporan_logistik_' . date('Ymd_His') . '.xlsx';
+        $rel   = 'exports/' . $name;
+        $tabel = $this->table === 'logistik_storage' ? 'logistik_storage' : null;
+
+        Excel::store(
+            new \App\Exports\LogistikReportExport($query, 'Filter dari halaman Data Logistik', $tabel, $ringan),
+            $rel,
+            'local'
+        );
+        $path = Storage::disk('local')->path($rel);
+
+        $rep = new LogistikReportData($query);
+        $rep->tabel  = $tabel;
+        $rep->ringan = $ringan;
+        $headings = $rep->headings();
+        $norm = fn($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $s));
+
+        $wanted = [];
+        foreach (['Tahun Shipment', 'Bulan Shipment', 'Area', 'Ekpedisi', 'Dist Channel', 'Planner', 'PIC Monitoring'] as $w) {
+            $found = collect($headings)->first(fn($h) => $norm($h) === $norm($w));
+            $found ? $wanted[] = $found : logger()->warning("Slicer: heading '{$w}' tidak ketemu di sheet Data");
+        }
+
+        $ok = XlsxSlicerInjector::inject($path, 'Dashboard', $wanted, \App\Exports\LogistikReportDashboard::slicerSlots());
+        logger()->info('Slicer inject: ' . ($ok ? 'OK' : 'GAGAL'), ['sheet' => 'Dashboard', 'kolom' => $wanted]);
+
+        return response()->download($path, $name)->deleteFileAfterSend(true);
+    }
     /* =========================================================
      * DATA LOGISTIK — HALAMAN
      * ========================================================= */
- public function dataLogistik(Request $request)
-{
-    $picList  = $this->cachedList('pic_monitoring');
-    $areaList = $this->cachedList('area');
+    public function dataLogistik(Request $request)
+    {
+        $picList  = $this->cachedList('pic_monitoring');
+        $areaList = $this->cachedList('area');
 
-    $periodeList = DB::table('logistik_pengiriman')
-        ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')
-        ->distinct()
-        ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
-        ->pluck('periode_shipment');
+        $periodeList = DB::table('logistik_pengiriman')
+            ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')
+            ->distinct()
+            ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+            ->pluck('periode_shipment');
 
-    return view('data_logistik', compact('picList', 'areaList', 'periodeList'));
-}
+        $role = strtolower(trim((string) optional(auth()->user())->role));
+        if (in_array($role, ['sales', 'manager'], true)) {
+            $periodeList = $periodeList->filter(fn($p) => substr($p, 3) . substr($p, 0, 2) >= '202612')->values();
+        }
+
+        return view('data_logistik', compact('picList', 'areaList', 'periodeList'));
+    }
 
     /* =========================================================
      * DATA LOGISTIK — ENDPOINT AJAX (SERVER-SIDE PAGINATION)
      * ========================================================= */
-public function dataLogistikAjax(Request $request)
-{
-    $query = $this->baseFilteredQuery($request);
+    public function dataLogistikAjax(Request $request)
+    {
+        $query = $this->baseFilteredQuery($request);
 
-    $recordsTotal = $this->countGroups($query);
+        $recordsTotal = $this->countGroups($query);
 
-    $query = $this->applySearch($query, $request);
+        $query = $this->applySearch($query, $request);
 
-    $recordsFiltered = $this->countGroups($query);
+        $recordsFiltered = $this->countGroups($query);
 
         $query = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query));
 
@@ -1116,134 +1127,142 @@ public function dataLogistikAjax(Request $request)
     }
 
     /** Filter dasar: hak akses + dropdown + dash[...] (tanpa search box) */
-private function baseFilteredQuery(Request $request)
-{
-    $query = $this->newQuery();
+    private function baseFilteredQuery(Request $request)
+    {
+        $query = $this->newQuery();
 
-    $this->filterByDistChannel($query);
-    $this->applyTanggalFilter($query, $request);
+        $this->filterByDistChannel($query);
+        $this->applyTanggalFilter($query, $request);
 
-    if ($request->filled('pic_monitoring')) {
-        $query->where('pic_monitoring', $request->pic_monitoring);
-    }
-
-    $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
-    if (!empty($areas)) {
-        $query->whereIn('area', $areas);
-    }
-
-    $dash = $request->input('dash');
-    if (!is_array($dash) || empty($dash)) {
-        $dash = [];
-        $refQuery = parse_url((string) $request->headers->get('referer'), PHP_URL_QUERY);
-        if ($refQuery) {
-            parse_str($refQuery, $dash);
+        if ($request->filled('pic_monitoring')) {
+            $query->where('pic_monitoring', $request->pic_monitoring);
         }
-    }
 
-    $dash = array_intersect_key($dash, array_flip([
-        'tgl_basis', 'date', 'date_from', 'date_to', 'month', 'year', 'area', 'dist_channel', 'pulau',
-    ]));
-    $dash = array_filter($dash, fn($v, $k) => $k === 'area' ? (is_scalar($v) || is_array($v)) : is_scalar($v), ARRAY_FILTER_USE_BOTH);
+        $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
+        if (!empty($areas)) {
+            $query->whereIn('area', $areas);
+        }
 
-    if (
-        $request->filled('date_from') || $request->filled('date_to')
-        || $request->filled('month') || $request->filled('year')
-        || $request->filled('periode')
-    ) {
-        unset($dash['tgl_basis'], $dash['date_from'], $dash['date_to'], $dash['month'], $dash['year']);
-    }
-    if (!empty($areas)) {
-        unset($dash['area']);
-    }
-    if (!empty($dash)) {
-        $this->applyDashboardFilter($query, $dash);
-    }
+        $dash = $request->input('dash');
+        if (!is_array($dash) || empty($dash)) {
+            $dash = [];
+            $refQuery = parse_url((string) $request->headers->get('referer'), PHP_URL_QUERY);
+            if ($refQuery) {
+                parse_str($refQuery, $dash);
+            }
+        }
 
-    return $query;
-}
+        $dash = array_intersect_key($dash, array_flip([
+            'tgl_basis',
+            'date',
+            'date_from',
+            'date_to',
+            'month',
+            'year',
+            'area',
+            'dist_channel',
+            'pulau',
+        ]));
+        $dash = array_filter($dash, fn($v, $k) => $k === 'area' ? (is_scalar($v) || is_array($v)) : is_scalar($v), ARRAY_FILTER_USE_BOTH);
 
-/** Search box DataTables */
-private function applySearch($query, Request $request)
-{
-    $searchValue = trim((string) $request->input('search.value'));
-    if ($searchValue === '') {
+        if (
+            $request->filled('date_from') || $request->filled('date_to')
+            || $request->filled('month') || $request->filled('year')
+            || $request->filled('periode')
+        ) {
+            unset($dash['tgl_basis'], $dash['date_from'], $dash['date_to'], $dash['month'], $dash['year']);
+        }
+        if (!empty($areas)) {
+            unset($dash['area']);
+        }
+        if (!empty($dash)) {
+            $this->applyDashboardFilter($query, $dash);
+        }
+
         return $query;
     }
 
-    $cols = $this->searchableCols();
+    /** Search box DataTables */
+    private function applySearch($query, Request $request)
+    {
+        $searchValue = trim((string) $request->input('search.value'));
+        if ($searchValue === '') {
+            return $query;
+        }
 
-    $variants = [$searchValue];
-    if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/', $searchValue, $m)) {
-        $variants[] = sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
-    }
+        $cols = $this->searchableCols();
 
-    $f = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
-    $e = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
+        $variants = [$searchValue];
+        if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/', $searchValue, $m)) {
+            $variants[] = sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
+        }
 
-    $sisa = "DATEDIFF(DATE(estimasi_tiba), CURDATE())";
-    $num  = fn($c) => "CAST(COALESCE(NULLIF(TRIM({$c}),''),0) AS DECIMAL(20,4))";
-    $estAdmin = "DATE_ADD(rencana_kirim, INTERVAL (CAST(COALESCE(NULLIF(TRIM(transport_lead_time),''),0) AS UNSIGNED)
+        $f = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
+        $e = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
+
+        $sisa = "DATEDIFF(DATE(estimasi_tiba), CURDATE())";
+        $num  = fn($c) => "CAST(COALESCE(NULLIF(TRIM({$c}),''),0) AS DECIMAL(20,4))";
+        $estAdmin = "DATE_ADD(rencana_kirim, INTERVAL (CAST(COALESCE(NULLIF(TRIM(transport_lead_time),''),0) AS UNSIGNED)
          + CASE WHEN LOWER(TRIM(area)) = 'jawa barat' THEN 1 ELSE 0 END) DAY)";
 
-    $posisi = "CASE WHEN " . $e('tanggal_dpt_unit') . " THEN 'MENCARI UNIT'"
-        . " WHEN " . implode(' AND ', array_map(fn($s) => $e("planning_loading{$s}"), $this->gudangSuffixes()))
-        . " AND " . $e('tanggal_tiba') . " THEN 'PERJALANAN KE GUDANG'";
-    foreach (self::GUDANG as $s => $nama) {
-        $posisi .= " WHEN " . $f("planning_loading{$s}") . " AND " . $e("tanggal_tiba_gudang{$s}")
-            . " THEN 'PERJALANAN KE {$nama}'";
-        $posisi .= " WHEN " . $f("planning_loading{$s}") . " AND " . $f("tanggal_tiba_gudang{$s}")
-            . " AND " . $e("tanggal_keluar_gudang{$s}") . " THEN 'DI GUDANG {$nama}'";
-    }
-    $posisi .= " WHEN " . $e('tanggal_tiba') . " THEN 'PERJALANAN KE TUJUAN'"
-        . " WHEN " . $f('tanggal_bongkar') . " THEN 'SUDAH SELESAI'"
-        . " ELSE 'SUDAH TIBA TUJUAN' END";
+        $posisi = "CASE WHEN " . $e('tanggal_dpt_unit') . " THEN 'MENCARI UNIT'"
+            . " WHEN " . implode(' AND ', array_map(fn($s) => $e("planning_loading{$s}"), $this->gudangSuffixes()))
+            . " AND " . $e('tanggal_tiba') . " THEN 'PERJALANAN KE GUDANG'";
+        foreach (self::GUDANG as $s => $nama) {
+            $posisi .= " WHEN " . $f("planning_loading{$s}") . " AND " . $e("tanggal_tiba_gudang{$s}")
+                . " THEN 'PERJALANAN KE {$nama}'";
+            $posisi .= " WHEN " . $f("planning_loading{$s}") . " AND " . $f("tanggal_tiba_gudang{$s}")
+                . " AND " . $e("tanggal_keluar_gudang{$s}") . " THEN 'DI GUDANG {$nama}'";
+        }
+        $posisi .= " WHEN " . $e('tanggal_tiba') . " THEN 'PERJALANAN KE TUJUAN'"
+            . " WHEN " . $f('tanggal_bongkar') . " THEN 'SUDAH SELESAI'"
+            . " ELSE 'SUDAH TIBA TUJUAN' END";
 
-    $computed = [
-        "CASE WHEN {$e('rencana_kirim')} OR {$e('tanggal_dpt_unit')} THEN 'BELUM DAPAT' ELSE 'SUDAH DAPAT' END",
-        $posisi,
-        "CASE WHEN {$f('tanggal_tiba')} THEN 'TIBA'
+        $computed = [
+            "CASE WHEN {$e('rencana_kirim')} OR {$e('tanggal_dpt_unit')} THEN 'BELUM DAPAT' ELSE 'SUDAH DAPAT' END",
+            $posisi,
+            "CASE WHEN {$f('tanggal_tiba')} THEN 'TIBA'
               WHEN {$e('estimasi_tiba')} THEN ''
               WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
               WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
               ELSE 'ON TRACK' END",
-        "CASE WHEN {$f('tanggal_bongkar')} THEN 'Sudah Bongkar'
+            "CASE WHEN {$f('tanggal_bongkar')} THEN 'Sudah Bongkar'
               WHEN {$f('tanggal_tiba')} THEN CONCAT('Pending Bongkar H+', GREATEST(0, DATEDIFF(CURDATE(), DATE(tanggal_tiba))))
               ELSE '' END",
-        "CASE WHEN {$e('tanggal_tiba')} THEN 'Dalam Perjalanan'
+            "CASE WHEN {$e('tanggal_tiba')} THEN 'Dalam Perjalanan'
               WHEN {$e('tanggal_bongkar')} THEN 'Sudah Tiba Dalam Pembongkaran'
               WHEN UPPER(TRIM(sla_tiba)) = 'ON TIME' AND UPPER(TRIM(sla_bongkar)) = 'ON TIME' THEN 'Pengiriman On Time'
               ELSE 'Pengiriman Delay' END",
-        "CASE WHEN UPPER(TRIM(sla_tiba)) = 'ON TIME' AND UPPER(TRIM(sla_bongkar)) = 'ON TIME' THEN 'Delivered Ontime'
+            "CASE WHEN UPPER(TRIM(sla_tiba)) = 'ON TIME' AND UPPER(TRIM(sla_bongkar)) = 'ON TIME' THEN 'Delivered Ontime'
               WHEN UPPER(TRIM(sla_tiba)) = 'DELAY'   AND UPPER(TRIM(sla_bongkar)) = 'ON TIME' THEN 'Delay Perjalanan'
               WHEN UPPER(TRIM(sla_tiba)) = 'ON TIME' AND UPPER(TRIM(sla_bongkar)) = 'DELAY'   THEN 'Delay Pembongkaran'
               WHEN UPPER(TRIM(sla_tiba)) = 'DELAY'   AND UPPER(TRIM(sla_bongkar)) = 'DELAY'   THEN 'Delivered Delay'
               ELSE 'Belum Selesai' END",
-        "CASE WHEN {$num('kubikasi')} <= 0 AND {$num('tonase')} <= 0 THEN ''
+            "CASE WHEN {$num('kubikasi')} <= 0 AND {$num('tonase')} <= 0 THEN ''
               WHEN ({$num('kubikasi')} > 0 AND {$num('total_kubik')} / {$num('kubikasi')} * 100 >= 85)
                 OR ({$num('tonase')}   > 0 AND {$num('total_tonase')} / {$num('tonase')}   * 100 >= 85) THEN 'Optimal'
               ELSE 'Tidak Optimal' END",
-        "CASE WHEN {$e('rencana_kirim')} THEN ''
+            "CASE WHEN {$e('rencana_kirim')} THEN ''
               WHEN {$f('tanggal_tiba')} THEN CASE WHEN tanggal_tiba <= {$estAdmin} THEN 'On Time' ELSE 'Delay' END
               WHEN CURDATE() > DATE({$estAdmin}) THEN 'Delay'
               ELSE 'Belum Tiba' END",
-        "CASE WHEN {$e('rencana_kirim')} THEN '' ELSE DATE_FORMAT({$estAdmin}, '%d-%m-%Y') END",
-    ];
+            "CASE WHEN {$e('rencana_kirim')} THEN '' ELSE DATE_FORMAT({$estAdmin}, '%d-%m-%Y') END",
+        ];
 
-    $query->where(function ($q) use ($variants, $cols, $computed) {
-        foreach ($variants as $v) {
-            $like = "%{$v}%";
-            foreach ($cols as $c) {
-                $q->orWhereRaw("CAST(`{$c}` AS CHAR) LIKE ?", [$like]);
+        $query->where(function ($q) use ($variants, $cols, $computed) {
+            foreach ($variants as $v) {
+                $like = "%{$v}%";
+                foreach ($cols as $c) {
+                    $q->orWhereRaw("CAST(`{$c}` AS CHAR) LIKE ?", [$like]);
+                }
+                foreach ($computed as $x) {
+                    $q->orWhereRaw("({$x}) LIKE ?", [$like]);
+                }
             }
-            foreach ($computed as $x) {
-                $q->orWhereRaw("({$x}) LIKE ?", [$like]);
-            }
-        }
-    });
+        });
 
-    return $query;
-}
+        return $query;
+    }
 
     /** Subquery: 1 id wakil (MIN id) per shipment+tujuan dari query yang sudah terfilter */
     private function groupIdsQuery($query)
@@ -1306,48 +1325,48 @@ private function applySearch($query, Request $request)
     }
 
     public function archiveByPeriode(Request $request)
-{
-    $request->validate(['periode' => ['required', 'regex:/^\d{2}-\d{4}$/']]); // MM-YYYY
-    $periode = $request->periode;
+    {
+        $request->validate(['periode' => ['required', 'regex:/^\d{2}-\d{4}$/']]); // MM-YYYY
+        $periode = $request->periode;
 
-    $cols = array_values(array_diff(
-        array_intersect(
-            Schema::getColumnListing('logistik_pengiriman'),
-            Schema::getColumnListing('logistik_storage')
-        ),
-        ['id']
-    ));
+        $cols = array_values(array_diff(
+            array_intersect(
+                Schema::getColumnListing('logistik_pengiriman'),
+                Schema::getColumnListing('logistik_storage')
+            ),
+            ['id']
+        ));
 
-    if (!in_array('periode_shipment', $cols, true)) {
-        return back()->with('error', "Kolom periode_shipment belum ada di tabel logistik_storage.");
-    }
+        if (!in_array('periode_shipment', $cols, true)) {
+            return back()->with('error', "Kolom periode_shipment belum ada di tabel logistik_storage.");
+        }
 
-    $list = '`' . implode('`,`', $cols) . '`';
+        $list = '`' . implode('`,`', $cols) . '`';
 
-    $moved = 0;
+        $moved = 0;
 
-    DB::transaction(function () use ($list, $periode, &$moved) {
-        DB::insert(
-            "INSERT INTO logistik_storage ({$list})
+        DB::transaction(function () use ($list, $periode, &$moved) {
+            DB::insert(
+                "INSERT INTO logistik_storage ({$list})
              SELECT {$list} FROM logistik_pengiriman WHERE periode_shipment = ?",
-            [$periode]
-        );
-        $moved = DB::table('logistik_pengiriman')->where('periode_shipment', $periode)->delete();
-    });
+                [$periode]
+            );
+            $moved = DB::table('logistik_pengiriman')->where('periode_shipment', $periode)->delete();
+        });
 
-    if ($moved === 0) {
-        return back()->with('error', "Tidak ada data untuk periode {$periode}.");
+        if ($moved === 0) {
+            return back()->with('error', "Tidak ada data untuk periode {$periode}.");
+        }
+
+        Cache::forget('logistik_shipment_agg');
+        Cache::forget('storage_shipment_agg');
+        Cache::forget('storage_list_area');
+        foreach (['area', 'dist_channel', 'pic_monitoring'] as $c) {
+            Cache::forget("list_{$c}");
+        }
+
+        return back()->with('success', "{$moved} baris periode {$periode} berhasil dipindahkan ke Storage");
     }
-
-    Cache::forget('logistik_shipment_agg');
-    Cache::forget('storage_shipment_agg');
-    Cache::forget('storage_list_area');
-    foreach (['area', 'dist_channel', 'pic_monitoring'] as $c) {
-        Cache::forget("list_{$c}");
-    }
-
-    return back()->with('success', "{$moved} baris periode {$periode} berhasil dipindahkan ke Storage");
-}
 
     public function deleteAll()
     {
@@ -2417,5 +2436,17 @@ private function applySearch($query, Request $request)
             if (!empty($t)) return $t;
         }
         return null;
+    }
+
+    /** Sales & Manager: data mulai periode shipment Desember 2026 */
+    private function batasPeriode($query)
+    {
+        $role = strtolower(trim((string) optional(auth()->user())->role));
+
+        if (in_array($role, ['sales', 'manager'], true)) {
+            $query->whereRaw("STR_TO_DATE(CONCAT('01-', periode_shipment), '%d-%m-%Y') >= '2026-12-01'");
+        }
+
+        return $query;
     }
 }

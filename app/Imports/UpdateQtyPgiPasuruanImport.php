@@ -195,7 +195,65 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
     private array $capacityRefresh = [];
     private array $shipmentDate = [];     // no_shipment => ['tanggal' => ..., 'periode' => ...]
     private int $dateUpdated = 0;
+        // ===== LAPORAN HASIL =====
+    private int    $rowNo         = 0;   // nomor baris Excel (header = baris 1)
+    private string $lastTarifMiss = '';
+    private array  $rowReport     = ['updated' => [], 'created' => [], 'skipped' => [], 'failed' => []];
+    private array  $rowReportTotal = ['updated' => 0, 'created' => 0, 'unchanged' => 0, 'skipped' => 0, 'failed' => 0];
+    private array  $shipReport    = [];   // no_shipment => laporan per shipment
+    private array  $shipSummary   = ['berhasil' => 0, 'peringatan' => 0, 'gagal' => 0];
+    private array  $stepErrors    = [];
     private array $dateNotFound = [];
+    private array $snap = [];   // kondisi awal hasil kubik/tonase/CR per shipment+tujuan
+
+/** catat 1 perubahan lama -> baru untuk sebuah shipment */
+private function chg(string $sh, string $kolom, $lama, $baru): void
+{
+    if ($baru === null || $baru === '') return;
+    $lama = $this->isBlank($lama) ? null : trim((string) $lama);
+    if ($this->valuesEqual($lama, $baru)) return;
+
+    $list = &$this->shipReport[$sh]['perubahan'];
+    $list ??= [];
+    $key = $kolom . '|' . $lama . '|' . $baru;
+    if (isset($list[$key]) || count($list) >= 80) return;
+
+    $list[$key] = ['kolom' => $kolom, 'lama' => $lama, 'baru' => (string) $baru];
+}
+
+/** foto kondisi awal shipment sebelum ada yang diubah */
+private function takeSnapshot(string $sh): void
+{
+    try {
+        $tj = $this->c('tujuan');
+        $this->snap[$sh] = DB::table(self::TABLE)
+            ->where($this->c('no_shipment'), $sh)
+            ->selectRaw("COALESCE({$tj},'') AS tj,
+                MAX(" . $this->c('hasil_kubik') . ") AS hk,
+                MAX(" . $this->c('hasil_tonase') . ") AS ht,
+                MAX(" . $this->c('pengiriman_optimal') . ") AS po,
+                MAX(" . $this->c('cr') . ") AS cr,
+                MAX(" . $this->c('biaya_kirim') . ") AS bk")
+            ->groupByRaw("COALESCE({$tj},'')")
+            ->get()->keyBy('tj')->all();
+    } catch (\Throwable $e) {
+        $this->snap[$sh] = [];
+    }
+}
+
+/** bandingkan hasil akhir dengan foto awal */
+private function diffSnapshot(string $ns, array $hasilRows): void
+{
+    foreach ($hasilRows as $r) {
+        $old = $this->snap[$ns][(string) $r->tj] ?? null;
+        $p   = ($r->tj !== '' ? $r->tj . ' | ' : '');
+        $this->chg($ns, $p . 'Hasil kubik',  $old->hk ?? null, $r->hasil_kubik);
+        $this->chg($ns, $p . 'Hasil tonase', $old->ht ?? null, $r->hasil_tonase);
+        $this->chg($ns, $p . 'Pengiriman optimal', $old->po ?? null, $r->optimal);
+        $this->chg($ns, $p . 'Biaya kirim',  $old->bk ?? null, $r->biaya_kirim);
+        $this->chg($ns, $p . 'CR',           $old->cr ?? null, $r->cr);
+    }
+}
 
     public function getDateUpdated(): int
     {
@@ -210,6 +268,20 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
     return $this->kontribusiRowsUpdated;
 }
 
+    public function getRowReport(): array { return $this->rowReport; }
+    public function getRowReportTotal(): array { return $this->rowReportTotal; }
+    public function getShipSummary(): array { return $this->shipSummary; }
+    public function getStepErrors(): array { return $this->stepErrors; }
+
+    /** shipment bermasalah dulu, maksimal 300 */
+    public function getShipReport(): array
+    {
+        $order = ['gagal' => 0, 'peringatan' => 1, 'berhasil' => 2];
+        $list  = array_values($this->shipReport);
+        usort($list, fn($a, $b) => ($order[$a['status'] ?? 'berhasil'] ?? 9) <=> ($order[$b['status'] ?? 'berhasil'] ?? 9));
+
+        return array_slice($list, 0, 300);
+    }
     // ================= GETTERS =================
     public function getQtyUpdated(): int
     {
@@ -402,19 +474,20 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
             AfterImport::class => function () {
                 $shipments = array_map('strval', array_keys($this->touchedShipments));
 
-                // tiap langkah dibungkus sendiri: satu gagal tidak mematikan yang lain
                 $steps = [
-                    'processShipmentDate'   => fn() => $this->processShipmentDate(),
-                    'processShipmentFields' => fn() => $this->processShipmentFields(),
-                    'recalcTarifCapacity'   => fn() => $this->recalcTarifCapacity($shipments),
-                    'recalcBiayaKontribusi' => fn() => $this->recalcBiayaKontribusi(),
-                    'recalcShipments'       => fn() => $this->recalcShipments($shipments),
+                    'Tanggal & periode shipment'  => fn() => $this->processShipmentDate(),
+                    'Ekspedisi / route / mobil'   => fn() => $this->processShipmentFields(),
+                    'Kapasitas dari tarif'        => fn() => $this->recalcTarifCapacity($shipments),
+                    'Kirim kontribusi & biaya'    => fn() => $this->recalcBiayaKontribusi(),
+                    'CR, hasil kubik/tonase'      => fn() => $this->recalcShipments($shipments),
+                    'Menyusun laporan'            => fn() => $this->buildReport($shipments),
                 ];
 
                 foreach ($steps as $name => $step) {
                     try {
                         $step();
                     } catch (\Throwable $e) {
+                        $this->stepErrors[] = "{$name}: " . $this->friendlyError($e->getMessage());
                         logger()->error("UPDATE IMPORT PASURUAN {$name} GAGAL", [
                             'error' => $e->getMessage(),
                             'line'  => $e->getLine(),
@@ -447,6 +520,9 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
     if ($per !== null) $this->shipmentDate[$sh]['periode'] ??= $per;
 }
     /** tulis tanggal & periode ke semua baris dengan no_shipment itu */
+    
+       /** tulis tanggal & periode ke semua baris dengan no_shipment itu */
+       /** tulis tanggal & periode ke semua baris dengan no_shipment itu */
     private function processShipmentDate(): void
     {
         $cShip = $this->c('no_shipment');
@@ -462,12 +538,23 @@ class UpdateQtyPgiPasuruanImport implements ToCollection, WithHeadingRow, WithEv
             if (!$payload) continue;
             if ($this->hasUpdatedAt) $payload['updated_at'] = now();
 
+            $old      = DB::table(self::TABLE)->where($cShip, (string) $sh)->first();
             $affected = DB::table(self::TABLE)->where($cShip, (string) $sh)->update($payload);
 
             if ($affected > 0) {
+                $this->chg((string) $sh, 'Tanggal shipment', $old->{$cTgl} ?? null, $v['tanggal'] ?? null);
+                $this->chg((string) $sh, 'Periode shipment', $old->{$cPer} ?? null, $v['periode'] ?? null);
                 $this->dateUpdated += $affected;
-            } elseif (!DB::table(self::TABLE)->where($cShip, (string) $sh)->exists()) {
-                $this->dateNotFound[] = (string) $sh;   // shipment tidak ada di DB
+                $this->shipReport[(string) $sh]['tanggal'] = [
+                    'ok' => true,
+                    'alasan' => 'Tanggal ' . (isset($v['tanggal']) ? date('d-m-Y', strtotime($v['tanggal'])) : '-')
+                        . ' / periode ' . ($v['periode'] ?? '-'),
+                ];
+            } elseif (!$old) {
+                $this->dateNotFound[] = (string) $sh;
+                $this->shipReport[(string) $sh]['tanggal'] = ['ok' => false, 'alasan' => 'Shipment tidak ada di database'];
+            } else {
+                $this->shipReport[(string) $sh]['tanggal'] = ['ok' => true, 'alasan' => 'Sudah sama, tidak berubah'];
             }
         }
     }
@@ -507,14 +594,11 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
 }
     // ================= MAIN =================
 
-    public function collection(Collection $rows)
+        public function collection(Collection $rows)
     {
-        logger()->info('DEBUG HEADER', [
-            'keys'  => $rows->first() ? $rows->first()->keys()->all() : 'KOSONG',
-            'first' => $rows->first() ? $rows->first()->toArray() : null,
-            'count' => $rows->count(),
-        ]);
-        foreach ($rows as $row) {
+        foreach ($rows as $i => $row) {
+
+            $this->rowNo = ((int) $i) + 2;   // baris 1 = header
 
             $noShipment = $this->cleanText($this->pick($row, ['no_shipment', 'nomer_shipment']));
 
@@ -523,25 +607,41 @@ private function convertPeriode($value, ?string $fallbackYear = null): ?string
                 $this->pgiSkipped++;
                 $this->qtySkipped++;
                 $this->kubikTonaseSkipped++;
+                $this->noteRow(
+                    'skipped',
+                    null,
+                    $this->cleanText($this->pick($row, ['tujuan', 'sold_to_party_name'])),
+                    $this->cleanText($this->pick($row, ['no_do', 'no_delivery'])),
+                    [],
+                    ['No Shipment kosong / header kolom no_shipment tidak terbaca']
+                );
                 continue;
             }
 
-            $noShipment = (string) $noShipment;
+                   $noShipment = (string) $noShipment;
             $this->collectShipmentDate($row, $noShipment);
+            if (!isset($this->snap[$noShipment])) $this->takeSnapshot($noShipment);
             $this->touchedShipments[$noShipment] = true;
 
             // biaya 1 mobil (diisi satu baris saja per shipment)
-         $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
-if ($pool !== null && $pool > 0) {
-    if (isset($this->groupBiaya[$noShipment]) && abs($this->groupBiaya[$noShipment] - $pool) > 0.005) {
-        $this->biayaSkipped[] = "[peringatan] {$noShipment} (nilai kirim_kontribusi berbeda antar baris, dipakai yang terakhir: {$pool})";
-    }
-    $this->groupBiaya[$noShipment] = $pool;
-}
+            $pool = $this->parseNumber($this->pick($row, ['biaya_kirim', 'biaya_kirim_rp', 'kirim_kontribusi']));
+            if ($pool !== null && $pool > 0) {
+                if (isset($this->groupBiaya[$noShipment]) && abs($this->groupBiaya[$noShipment] - $pool) > 0.005) {
+                    $this->biayaSkipped[] = "[peringatan] {$noShipment} (nilai kirim_kontribusi berbeda antar baris, dipakai yang terakhir: {$pool})";
+                    $this->shipReport[$noShipment]['warn_pool'] =
+                        "Biaya 1 mobil di Excel berbeda antar baris, dipakai yang terakhir ({$pool})";
+                }
+                $this->groupBiaya[$noShipment] = $pool;
+            }
+
             $tujuan = $this->cleanText($this->pick($row, ['tujuan', 'sold_to_party_name']));
+            $noDoRaw = $this->cleanText($this->pick($row, ['no_do', 'no_delivery']));
 
             if (empty($tujuan)) {
                 $this->generalSkipped++;
+                $this->noteRow('skipped', $noShipment, null, $noDoRaw, [], [
+                    'Tujuan kosong → DO tidak bisa dicocokkan (PGI, tanggal, dan biaya shipment tetap diproses)',
+                ]);
             } else {
                 $this->shipmentTujuan[$noShipment][strtolower($tujuan)] = true;
                 $this->collectShared($row, $noShipment);
@@ -550,7 +650,10 @@ if ($pool !== null && $pool > 0) {
                     $this->processGeneral($row, $noShipment, $tujuan);
                 } catch (\Throwable $e) {
                     $this->generalAmbiguous[] = "{$noShipment} - {$tujuan} (ERROR: " . mb_substr($e->getMessage(), 0, 120) . ')';
+                    $this->noteRow('failed', $noShipment, $tujuan, $noDoRaw, [], [$this->friendlyError($e->getMessage())]);
+
                     logger()->error('UPDATE IMPORT PASURUAN GAGAL PER BARIS', [
+                        'row'         => $this->rowNo,
                         'no_shipment' => $noShipment,
                         'tujuan'      => $tujuan,
                         'error'       => $e->getMessage(),
@@ -560,21 +663,52 @@ if ($pool !== null && $pool > 0) {
             }
 
             // ACT PGI DATE (kunci: no_shipment)
-            $pgiDate = $this->convertDate($this->pick($row, ['act_pgi_date']));
+            $pgiRaw  = $this->pick($row, ['act_pgi_date']);
+            $pgiDate = $this->convertDate($pgiRaw);
 
-            if ($pgiDate !== null && !isset($this->pgiProcessed[$noShipment]) && $this->hasCol($this->c('act_pgi_date'))) {
-                $affected = DB::table(self::TABLE)
-                    ->where($this->c('no_shipment'), $noShipment)
-                    ->update([$this->c('act_pgi_date') => $pgiDate]);
-
-                if ($affected === 0) {
-                    $this->pgiNotFound[] = $noShipment;
+            if ($pgiDate !== null && !isset($this->pgiProcessed[$noShipment])) {
+                if (!$this->hasCol($this->c('act_pgi_date'))) {
+                    $this->shipReport[$noShipment]['pgi'] = ['ok' => false, 'alasan' => 'Kolom act_pgi_date tidak ada di tabel'];
                 } else {
-                    $this->pgiUpdated += $affected;
+                    $oldPgi = DB::table(self::TABLE)
+                        ->where($this->c('no_shipment'), $noShipment)
+                        ->value($this->c('act_pgi_date'));
+
+                    $affected = DB::table(self::TABLE)
+                        ->where($this->c('no_shipment'), $noShipment)
+                        ->update([$this->c('act_pgi_date') => $pgiDate]);
+
+                    if ($affected > 0) {
+                        $this->chg($noShipment, 'Act PGI Date', $oldPgi, $pgiDate);
+                    }
+
+                    if ($affected === 0) {
+                        $this->pgiNotFound[] = $noShipment;
+                        $this->shipReport[$noShipment]['pgi'] = [
+                            'ok' => false,
+                            'alasan' => 'Shipment tidak ditemukan di database, atau tanggalnya sama dengan yang sudah ada',
+                        ];
+                    } else {
+                        $this->pgiUpdated += $affected;
+                        $this->shipReport[$noShipment]['pgi'] = [
+                            'ok' => true,
+                            'tanggal' => date('d-m-Y', strtotime($pgiDate)),
+                            'alasan' => "{$affected} baris diupdate",
+                        ];
+                    }
                 }
                 $this->pgiProcessed[$noShipment] = true;
             } elseif ($pgiDate === null) {
                 $this->pgiSkipped++;
+
+                if (!isset($this->shipReport[$noShipment]['pgi'])) {
+                    $this->shipReport[$noShipment]['pgi'] = [
+                        'ok' => $this->isBlank($pgiRaw) ? null : false,
+                        'alasan' => $this->isBlank($pgiRaw)
+                            ? 'Tidak ada Act PGI Date di Excel (tidak diubah)'
+                            : "Isi '{$pgiRaw}' tidak terbaca sebagai tanggal",
+                    ];
+                }
             }
         }
     }
@@ -650,7 +784,7 @@ if ($pool !== null && $pool > 0) {
 
             $payload = $where;
             if ($this->hasUpdatedAt) $payload['updated_at'] = now();
-
+            $old = DB::table(self::TABLE)->where($this->c('no_shipment'), (string) $sh)->first();
             $affected = DB::table(self::TABLE)
                 ->where($this->c('no_shipment'), (string) $sh)
                 ->where(function ($q) use ($where) {
@@ -661,6 +795,9 @@ if ($pool !== null && $pool > 0) {
                 ->update($payload);
 
             if ($affected > 0) {
+                                foreach ($where as $col => $v) {
+                    $this->chg((string) $sh, ucfirst(preg_replace('/_pasuruan$/', '', $col)), $old->{$col} ?? null, $v);
+                }
                 $this->capacityRefresh[(string) $sh] = true;
             }
         }
@@ -686,8 +823,12 @@ if ($pool !== null && $pool > 0) {
         ];
         // tanpa total_kubik = bukan baris DO sungguhan (mis. baris pembawa biaya).
         // Jangan insert dan jangan update apa pun, biarkan data yang sudah ada.
-        if ($perDo['total_kubik'] === null || (float) $perDo['total_kubik'] <= 0) {
+              if ($perDo['total_kubik'] === null || (float) $perDo['total_kubik'] <= 0) {
             $this->generalSkipped++;
+            $this->noteRow('skipped', $noShipment, $tujuan, $noDo, [], [
+                'Total kubik kosong/0 → dianggap baris pembawa biaya, data DO tidak diubah'
+                    . (isset($this->groupBiaya[$noShipment]) ? ' (biaya 1 mobil di baris ini tetap dibaca)' : ''),
+            ]);
             return;
         }
         // field milik shipment / tujuan
@@ -745,15 +886,29 @@ if ($pool !== null && $pool > 0) {
             $payload = $this->onlyCols($payload);
 
             if (!empty($payload)) {
+                $changes = [];
+                foreach ($payload as $dbc => $new) {
+                    $old = $existing->{$dbc} ?? null;
+                    $changes[] = [
+                        'kolom' => preg_replace('/_pasuruan$/', '', $dbc),
+                        'lama'  => $this->isBlank($old) ? null : trim((string) $old),
+                        'baru'  => (string) $new,
+                    ];
+                }
+
                 if ($this->hasUpdatedAt) $payload['updated_at'] = now();
                 DB::table(self::TABLE)->where('id', $existing->id)->update($payload);
                 $this->generalUpdated++;
+                                foreach ($changes as $ch) {
+                    $this->chg($noShipment, "{$tujuan} | DO " . ($noDo ?? '-') . ' | ' . $ch['kolom'], $ch['lama'], $ch['baru']);
+                }
+                $this->noteRow('updated', $noShipment, $tujuan, $noDo, $changes, ['Data DO diperbarui']);
             } else {
                 $this->generalUnchanged++;
+                $this->noteRow('unchanged', $noShipment, $tujuan, $noDo);
             }
             return;
         }
-
         // ===== INSERT: DO baru / tujuan baru / shipment baru =====
         $perDoDb  = [];
         foreach ($perDo as $col => $v) $perDoDb[$this->c($col)] = $v;
@@ -821,9 +976,23 @@ if ($pool !== null && $pool > 0) {
         if ($perDo['total_do_qty_car'] !== null) $this->qtyUpdated++;
         if ($perDo['total_kubik'] !== null || $perDo['total_tonase'] !== null) $this->kubikTonaseUpdated++;
 
-        $this->generalCreated++;
+                $this->generalCreated++;
         $this->createdList[] = $noShipment . ' - ' . $tujuan . ($noDo !== null ? ' - ' . $noDo : '');
+
+        $created = [];
+        foreach ($perDo as $col => $v) {
+            if ($v !== null) $created[] = ['kolom' => $col, 'lama' => null, 'baru' => (string) $v];
+        }
+        $this->noteRow('created', $noShipment, $tujuan, $noDo, $created, [
+            $sibling
+                ? 'DO baru di tujuan yang sudah ada (data shipment disalin dari baris saudaranya)'
+                : 'Shipment/tujuan baru, dibuat dari Excel + master tujuan',
+        ]);
+                foreach ($created as $ch) {
+            $this->chg($noShipment, "{$tujuan} | DO " . ($noDo ?? '-') . ' | ' . $ch['kolom'] . ' (baru)', null, $ch['baru']);
+        }
     }
+    
 
     /**
      * Cari baris DB untuk baris Excel TANPA no_do, di antara baris shipment+tujuan
@@ -882,7 +1051,7 @@ if ($pool !== null && $pool > 0) {
     // ================= RECALC SETELAH IMPORT =================
 
     /** kubikasi & tonase dari tarif (nama ekspedisi/mobil TIDAK diubah ke master) */
-    private function recalcTarifCapacity(array $shipments): void
+      private function recalcTarifCapacity(array $shipments): void
     {
         $cShip = $this->c('no_shipment');
         $cEks  = $this->c('ekpedisi');
@@ -897,13 +1066,12 @@ if ($pool !== null && $pool > 0) {
         ));
 
         foreach (array_chunk($shipments, 500) as $chunk) {
-            $rows = DB::table(self::TABLE)
-                ->select($select)
-                ->whereIn($cShip, $chunk)
-                ->get();
+            $rows = DB::table(self::TABLE)->select($select)->whereIn($cShip, $chunk)->get();
 
             foreach ($rows as $r) {
-                $refresh = isset($this->capacityRefresh[(string) ($r->{$cShip} ?? '')])
+                $ns = (string) ($r->{$cShip} ?? '');
+
+                $refresh = isset($this->capacityRefresh[$ns])
                     || $this->isBlank($r->{$cKub} ?? null)
                     || $this->isBlank($r->{$cTon} ?? null);
                 if (!$refresh) continue;
@@ -913,27 +1081,41 @@ if ($pool !== null && $pool > 0) {
                     $r->{$cEks} ?? null,
                     $r->{$cMb} ?? null
                 );
-                if (!$tarif) continue;
 
-                $payload = array_filter([
-                    $cKub => $this->parseNumber($tarif->kubikasi ?? null),
-                    $cTon => $this->parseNumber($tarif->tonase ?? null),
-                ], fn($v) => $v !== null);
+                if (!$tarif) {
+                    if (($this->shipReport[$ns]['kapasitas']['ok'] ?? null) !== true) {
+                        $this->shipReport[$ns]['kapasitas'] = [
+                            'ok' => false,
+                            'alasan' => 'Tarif tidak ketemu: ' . $this->lastTarifMiss,
+                        ];
+                    }
+                    continue;
+                }
 
-                $payload = $this->onlyCols($payload);
+                $kub = $this->parseNumber($tarif->kubikasi ?? null);
+                $ton = $this->parseNumber($tarif->tonase ?? null);
 
-                if ($payload) {
+                $payload = $this->onlyCols(array_filter([$cKub => $kub, $cTon => $ton], fn($v) => $v !== null));
+
+                               if ($payload) {
+                    $this->chg($ns, 'Kubikasi (kapasitas)', $r->{$cKub} ?? null, $kub);
+                    $this->chg($ns, 'Tonase (kapasitas)',   $r->{$cTon} ?? null, $ton);
+
                     DB::table(self::TABLE)->where('id', $r->id)->update($payload);
+                    $this->shipReport[$ns]['kapasitas'] = [
+                        'ok' => true,
+                        'alasan' => "Dari tarif ({$tarif->ekpedisi} | {$tarif->route} | {$tarif->mobil})",
+                    ];
                 }
             }
         }
     }
 
-    private function recalcBiayaKontribusi(): void
+     private function recalcBiayaKontribusi(): void
     {
         // A) Excel membawa biaya 1 mobil
         foreach ($this->groupBiaya as $sh => $pool) {
-            $this->distributeBiaya((string) $sh, (float) $pool);
+            $this->distributeBiaya((string) $sh, (float) $pool, 'excel');
         }
 
         // B) Excel tanpa biaya tapi kubik berubah -> bagi ulang biaya yang sudah ada di DB
@@ -942,30 +1124,37 @@ if ($pool !== null && $pool > 0) {
             array_map('strval', array_keys($this->groupBiaya))
         );
 
-      foreach ($need as $sh) {
-    $cBk = $this->c('biaya_kirim');
+        foreach ($need as $sh) {
+            $cBk = $this->c('biaya_kirim');
 
-    // cast aman: kolom bisa bertipe varchar
-    $pool = (float) DB::table(self::TABLE)
-        ->where($this->c('no_shipment'), $sh)
-        ->select(
-            $this->c('tujuan') . ' as tujuan',
-            DB::raw("MAX(COALESCE(CAST(NULLIF(TRIM({$cBk}), '') AS DECIMAL(18,4)), 0)) AS b")
-        )
-        ->groupBy($this->c('tujuan'))
-        ->get()
-        ->sum('b');
+            $pool = (float) DB::table(self::TABLE)
+                ->where($this->c('no_shipment'), $sh)
+                ->select(
+                    $this->c('tujuan') . ' as tujuan',
+                    DB::raw("MAX(COALESCE(CAST(NULLIF(TRIM({$cBk}), '') AS DECIMAL(18,4)), 0)) AS b")
+                )
+                ->groupBy($this->c('tujuan'))
+                ->get()
+                ->sum('b');
 
-    if ($pool > 0) {
-        $this->distributeBiaya($sh, $pool);
+            if ($pool > 0) {
+                $this->distributeBiaya($sh, $pool, 'database');
+            } else {
+                $this->shipReport[$sh]['kontribusi'] = [
+                    'ok' => false,
+                    'alasan' => 'Total kubik berubah, tapi tidak ada biaya kirim di Excel maupun di database → kontribusi tidak bisa dihitung',
+                ];
+            }
+        }
     }
-}
-    }
 
-    private function distributeBiaya(string $sh, float $pool): void
+    private function distributeBiaya(string $sh, float $pool, string $sumber = 'excel'): void
     {
+             $sel = ['id', $this->c('tujuan') . ' as tujuan', $this->c('total_kubik') . ' as total_kubik', $this->c('no_do') . ' as no_do'];
+        if ($this->hasKirimKontribusi) $sel[] = $this->c('kirim_kontribusi') . ' as kk_old';
+
         $rows = DB::table(self::TABLE)
-            ->select('id', $this->c('tujuan') . ' as tujuan', $this->c('total_kubik') . ' as total_kubik')
+            ->select($sel)
             ->where($this->c('no_shipment'), $sh)
             ->orderBy('id')
             ->get()
@@ -973,23 +1162,31 @@ if ($pool !== null && $pool > 0) {
 
         if ($rows->isEmpty()) {
             $this->biayaSkipped[] = $sh;
+            $this->shipReport[$sh]['kontribusi'] = ['ok' => false, 'pool' => $pool, 'alasan' => 'Shipment tidak ada di database'];
             return;
         }
 
         // pengaman: semua tujuan di DB harus ada di Excel, kalau tidak pembagian jadi salah
-        // pengaman hanya berlaku kalau Excel membawa kolom tujuan
-$excel = $this->shipmentTujuan[$sh] ?? null;
+        $excel = $this->shipmentTujuan[$sh] ?? null;
 
-if ($excel !== null) {
-    $missing = $rows->pluck('tujuan')->unique()
-        ->filter(fn($t) => !isset($excel[strtolower((string) $t)]))
-        ->values()->all();
+        if ($excel !== null) {
+            $missing = $rows->pluck('tujuan')->unique()
+                ->filter(fn($t) => !isset($excel[strtolower((string) $t)]))
+                ->values()->all();
 
-    if ($missing) {
-        $this->biayaSkipped[] = $sh . ' (tujuan tidak ada di Excel: ' . implode('; ', array_map('strval', $missing)) . ')';
-        return;
-    }
-}
+            if ($missing) {
+                $this->biayaSkipped[] = $sh . ' (tujuan tidak ada di Excel: ' . implode('; ', array_map('strval', $missing)) . ')';
+                $this->shipReport[$sh]['kontribusi'] = [
+                    'ok' => false,
+                    'pool' => $pool,
+                    'alasan' => 'DIBATALKAN: tujuan ini ada di database tapi tidak ada di Excel → '
+                        . implode('; ', array_map('strval', $missing))
+                        . '. Biaya hanya dibagi kalau SEMUA tujuan shipment ada di file.',
+                ];
+                return;
+            }
+        }
+
         $totalKubik = (float) $rows->sum(fn($r) => (float) ($r->total_kubik ?? 0));
         $n          = $rows->count();
 
@@ -1009,22 +1206,32 @@ if ($excel !== null) {
             $val   = ($i === $lastIdx) ? round($remaining, 2) : round($pool * $share, 2);
             $remaining -= $val;
 
-         if ($this->hasKirimKontribusi) {
-    DB::table(self::TABLE)->where('id', $r->id)->update([$this->c('kirim_kontribusi') => $val]);
-    $this->kontribusiRowsUpdated++;
-}
+            if ($this->hasKirimKontribusi) {
+                $this->chg($sh, "{$r->tujuan} | DO " . ($r->no_do ?: '-') . ' | Kirim kontribusi', $r->kk_old ?? null, $val);
+
+                DB::table(self::TABLE)->where('id', $r->id)->update([$this->c('kirim_kontribusi') => $val]);
+                $this->kontribusiRowsUpdated++;
+            }
 
             $t = (string) $r->tujuan;
             $perTujuan[$t]['sum']   = ($perTujuan[$t]['sum'] ?? 0) + $val;
             $perTujuan[$t]['ids'][] = $r->id;
         }
 
-        // biaya_kirim tujuan = jumlah kontribusi DO-nya, ditulis ke semua DO di tujuan itu
         foreach ($perTujuan as $t) {
             DB::table(self::TABLE)->whereIn('id', $t['ids'])->update([$this->c('biaya_kirim') => round($t['sum'], 2)]);
         }
 
         $this->biayaKirimUpdated++;
+
+        $this->shipReport[$sh]['kontribusi'] = [
+            'ok'     => true,
+            'pool'   => $pool,
+            'sumber' => $sumber,
+            'metode' => $totalKubik > 0 ? 'dibagi sesuai porsi total kubik tiap DO' : 'total kubik 0 → dibagi rata antar DO',
+            'jml_do' => $n,
+            'alasan' => $this->hasKirimKontribusi ? null : 'Kolom kirim_kontribusi tidak ada di tabel, hanya biaya_kirim yang ditulis',
+        ];
     }
 
     /** ambil nilai pertama yang terisi; cek nama polos dan versi *_pasuruan */
@@ -1162,7 +1369,166 @@ if ($excel !== null) {
             }
         }
     }
+    /** catat hasil 1 baris Excel */
+    private function noteRow(string $status, ?string $sh, ?string $tujuan, ?string $noDo, array $changes = [], array $alasan = []): void
+    {
+        $this->rowReportTotal[$status]++;
 
+        if ($status === 'unchanged') return;               // hanya dihitung, tidak dirinci
+        if (count($this->rowReport[$status]) >= 300) return;
+
+        $this->rowReport[$status][] = [
+            'row'         => $this->rowNo,
+            'no_shipment' => $sh,
+            'tujuan'      => $tujuan,
+            'no_do'       => $noDo,
+            'changes'     => $changes,   // [['kolom','lama','baru'], ...]
+            'alasan'      => $alasan,
+        ];
+    }
+
+    private function friendlyError(string $msg): string
+    {
+        if (preg_match("/Out of range value for column '([^']+)'/", $msg, $m)) return "Angka terlalu besar untuk kolom {$m[1]}";
+        if (preg_match("/Data too long for column '([^']+)'/", $msg, $m))       return "Teks terlalu panjang untuk kolom {$m[1]}";
+        if (preg_match("/Incorrect (?:datetime|date) value: '([^']*)' for column '([^']+)'/", $msg, $m)) return "Tanggal tidak valid '{$m[1]}' di kolom {$m[2]}";
+        if (preg_match("/Incorrect (?:decimal|integer|double) value: '([^']*)' for column '([^']+)'/", $msg, $m)) return "Angka tidak valid '{$m[1]}' di kolom {$m[2]}";
+        if (preg_match("/Unknown column '([^']+)'/", $msg, $m))                 return "Kolom {$m[1]} tidak ada di tabel database";
+        if (stripos($msg, 'Deadlock') !== false || stripos($msg, 'Lock wait') !== false) return 'Database sedang dipakai proses lain, coba ulang';
+
+        return 'Error: ' . mb_substr($msg, 0, 160);
+    }
+        /** Ambil hasil akhir dari database, cocokkan dengan rumus, lalu tentukan status tiap shipment. */
+    private function buildReport(array $shipments): void
+    {
+        $t  = self::TABLE;
+        $sh = $this->c('no_shipment');
+        $tj = $this->c('tujuan');
+        $n  = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
+
+        $tk = $n($this->c('total_kubik'));
+        $tt = $n($this->c('total_tonase'));
+        $nm = $n($this->c('nilai_muatan'));
+        $bk = $n($this->c('biaya_kirim'));
+        $cr = $n($this->c('cr'));
+        $kb = $this->c('kubikasi');
+        $tn = $this->c('tonase');
+        $hk = $this->c('hasil_kubik');
+        $ht = $this->c('hasil_tonase');
+        $po = $this->c('pengiriman_optimal');
+        $kk = $this->hasKirimKontribusi ? 'SUM(' . $n($this->c('kirim_kontribusi')) . ')' : '0';
+
+        $hasil = [];
+
+        foreach (array_chunk($shipments, 500) as $chunk) {
+            $rows = DB::table($t)
+                ->whereIn($sh, $chunk)
+                ->selectRaw("
+                    {$sh} AS ns, COALESCE({$tj}, '') AS tj, COUNT(*) AS jml_do,
+                    SUM({$tk}) AS sum_kubik, SUM({$tt}) AS sum_tonase, SUM({$nm}) AS sum_nilai,
+                    {$kk} AS sum_kk, MAX({$bk}) AS biaya_kirim, MAX({$cr}) AS cr,
+                    MAX(CAST(NULLIF(TRIM({$kb}), '') AS DECIMAL(18,4))) AS kubikasi,
+                    MAX(CAST(NULLIF(TRIM({$tn}), '') AS DECIMAL(18,4))) AS tonase,
+                    MAX({$hk}) AS hasil_kubik, MAX({$ht}) AS hasil_tonase, MAX({$po}) AS optimal
+                ")
+                ->groupByRaw("{$sh}, COALESCE({$tj}, '')")
+                ->get();
+
+            foreach ($rows as $r) {
+                $hasil[(string) $r->ns][] = $r;
+            }
+        }
+        foreach ($shipments as $ns) {
+            $ns  = (string) $ns;
+            $this->diffSnapshot($ns, $hasil[$ns] ?? []);   // <-- TAMBAH
+            $rep = $this->shipReport[$ns] ?? [];
+            $rep['no_shipment'] = $ns;
+            $warn = [];
+
+            if (isset($rep['warn_pool'])) { $warn[] = $rep['warn_pool']; unset($rep['warn_pool']); }
+
+            $rep['tanggal'] ??= ['ok' => null, 'alasan' => 'Tidak ada tanggal/periode shipment di Excel (tidak diubah)'];
+            $rep['pgi']     ??= ['ok' => null, 'alasan' => 'Tidak ada Act PGI Date di Excel (tidak diubah)'];
+
+            $tujuanRows = [];
+            $sumKkAll   = 0.0;
+            $adaKapasitas = false;
+
+            foreach ($hasil[$ns] ?? [] as $r) {
+                $sumKkAll += (float) $r->sum_kk;
+                if ((float) $r->kubikasi > 0 || (float) $r->tonase > 0) $adaKapasitas = true;
+
+                $w = [];
+                if ((float) $r->sum_kubik <= 0)  $w[] = 'Total kubik 0 → hasil kubik 0, biaya dibagi rata antar DO';
+                if ((float) $r->kubikasi <= 0)   $w[] = 'Kubikasi (kapasitas) kosong → hasil kubik tidak terhitung';
+                if ((float) $r->tonase <= 0)     $w[] = 'Tonase (kapasitas) kosong → hasil tonase tidak terhitung';
+                if ($r->optimal === null)        $w[] = 'Status optimal kosong (kubikasi & tonase sama-sama kosong)';
+                if ((float) $r->sum_nilai <= 0)  $w[] = 'Nilai muatan 0 → CR 0';
+                if ((float) $r->biaya_kirim <= 0) $w[] = 'Biaya kirim 0 → CR 0';
+
+                $tujuanRows[] = [
+                    'tujuan'       => (string) $r->tj,
+                    'jml_do'       => (int) $r->jml_do,
+                    'sum_kubik'    => (float) $r->sum_kubik,
+                    'sum_tonase'   => (float) $r->sum_tonase,
+                    'sum_nilai'    => (float) $r->sum_nilai,
+                    'kontribusi'   => (float) $r->sum_kk,
+                    'biaya_kirim'  => (float) $r->biaya_kirim,
+                    'cr'           => (float) $r->cr,
+                    'kubikasi'     => $r->kubikasi !== null ? (float) $r->kubikasi : null,
+                    'tonase'       => $r->tonase !== null ? (float) $r->tonase : null,
+                    'hasil_kubik'  => $r->hasil_kubik !== null ? (float) $r->hasil_kubik : null,
+                    'hasil_tonase' => $r->hasil_tonase !== null ? (float) $r->hasil_tonase : null,
+                    'optimal'      => $r->optimal,
+                    'warn'         => $w,
+                ];
+
+                foreach ($w as $x) {
+                    $warn[] = ($r->tj !== '' ? $r->tj . ': ' : '') . $x;
+                }
+            }
+
+            // kapasitas
+            if (!isset($rep['kapasitas'])) {
+                $rep['kapasitas'] = $adaKapasitas
+                    ? ['ok' => true, 'alasan' => 'Sudah terisi sebelumnya, tidak perlu diperbarui']
+                    : ['ok' => false, 'alasan' => 'Kubikasi & tonase kosong, dan tarif tidak dicari/ketemu'];
+            }
+
+            // kirim kontribusi
+            if (!isset($rep['kontribusi'])) {
+                $rep['kontribusi'] = [
+                    'ok' => null,
+                    'alasan' => 'Tidak dihitung ulang: tidak ada biaya kirim di Excel dan total kubik tidak berubah',
+                ];
+            }
+
+            // verifikasi: jumlah kontribusi harus = biaya 1 mobil
+            if (($rep['kontribusi']['ok'] ?? null) === true && $this->hasKirimKontribusi) {
+                $pool = (float) ($rep['kontribusi']['pool'] ?? 0);
+                $rep['kontribusi']['total_db'] = round($sumKkAll, 2);
+
+                if (abs($sumKkAll - $pool) > 1) {
+                    $warn[] = 'Jumlah kirim kontribusi ' . number_format($sumKkAll, 2, ',', '.')
+                        . ' ≠ biaya 1 mobil ' . number_format($pool, 2, ',', '.')
+                        . ' (selisih ' . number_format($pool - $sumKkAll, 2, ',', '.') . ')';
+                }
+            }
+
+            $fail = false;
+            foreach (['kontribusi', 'kapasitas', 'pgi', 'tanggal'] as $p) {
+                if (($rep[$p]['ok'] ?? null) === false) $fail = true;
+            }
+
+                    $rep['perubahan'] = array_values($rep['perubahan'] ?? []);   // <-- TAMBAH
+            $rep['hasil']    = array_slice($tujuanRows, 0, 30);
+            $rep['warnings'] = array_values(array_unique($warn));
+            $rep['status']   = $fail ? 'gagal' : ($rep['warnings'] ? 'peringatan' : 'berhasil');
+
+            $this->shipSummary[$rep['status']]++;
+            $this->shipReport[$ns] = $rep;
+        }
+    }
     // ================= TARIF LOOKUP =================
 
     private function applyRouteAlias(?string $route): ?string
@@ -1236,14 +1602,15 @@ if ($excel !== null) {
     }
 
     /** catat kegagalan tarif beserta alasannya, lalu return null */
-    private function tarifMiss(string $label)
+       private function tarifMiss(string $label)
     {
+        $this->lastTarifMiss = $label;
+
         if (!in_array($label, $this->tarifNotFound, true)) {
             $this->tarifNotFound[] = $label;
         }
         return null;
     }
-
     private function findTarif(?string $route, ?string $ekpedisi, ?string $mobil)
     {
         $mobilKey = $this->normalizeMobil($mobil);

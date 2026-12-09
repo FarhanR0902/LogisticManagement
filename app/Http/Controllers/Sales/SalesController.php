@@ -18,7 +18,7 @@ use App\Http\Controllers\LogistikController;
 class SalesController extends Controller
 {
     // hanya tampilkan data periode shipment ini (format di DB: "MM-YYYY")
-    private const PERIODE_SHIPMENT = '11-2026';
+    private const PERIODE_SHIPMENT = '12-2026';
     private const PULAU_MAP = [
         'JAWA'       => ['JABODEBEK', 'BANTEN', 'JAWA_BARAT', 'JAWA_TENGAH', 'JAWA_TIMUR', 'YOGYAKARTA'],
         'SUMATERA'   => ['ACEH', 'SUMATERA_UTARA', 'SUMATERA_BARAT', 'RIAU', 'KEP._RIAU', 'JAMBI', 'SUMATERA_SELATAN', 'BENGKULU', 'LAMPUNG', 'KEP._BANGKA_BELITUNG'],
@@ -34,15 +34,20 @@ class SalesController extends Controller
      * ===================================================================== */
     public function filterByDistChannel($query)
     {
+        $this->batasPeriode($query);
         $query->where('periode_shipment', self::PERIODE_SHIPMENT);
         return $this->scopeDistChannel($query, 'dist_channel');
     }
 
-    public function filterByDistChannelPasuruan($query)
-    {
-        $query->where('periode_shipment_pasuruan', self::PERIODE_SHIPMENT);
-        return $this->scopeDistChannel($query, 'dist_channel_pasuruan');
-    }
+  public function filterByDistChannelPasuruan($query)
+{
+    $p = array_filter((array) request('periode'),
+        fn($v) => is_string($v) && preg_match('/^\d{2}-\d{4}$/', $v));
+
+    $this->batasPeriode($query, 'periode_shipment_pasuruan');
+    $query->whereIn('periode_shipment_pasuruan', $p ?: [self::PERIODE_SHIPMENT]);
+    return $this->scopeDistChannel($query, 'dist_channel_pasuruan');
+}
 
     private const MODERN_MARKET_CHANNELS = [
         'MT - Minimarket',
@@ -1597,13 +1602,25 @@ class SalesController extends Controller
         return view('sales.summary_area', compact('summary_area'));
     }
 
-    public function dataLogistik()
-    {
-        return view('sales.data_logistik', [
-            'areaList' => $this->getArea()->pluck('area'),
-        ]);
-    }
+public function dataLogistik(Request $request)
+{
+    $q = DB::table('logistik_pengiriman');
+    $this->scopeDistChannel($q, 'dist_channel'); // tanpa kunci periode
+    $this->batasPeriode($q);
 
+    $areaList = (clone $q)->whereNotNull('area')->where('area', '!=', '')
+        ->distinct()->orderBy('area')->pluck('area');
+
+    $periodeList = (clone $q)->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')
+        ->distinct()
+        ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+        ->pluck('periode_shipment');
+
+    $periodeDefault = self::PERIODE_SHIPMENT;
+    if (!$periodeList->contains($periodeDefault)) $periodeList->prepend($periodeDefault);
+
+    return view('sales.data_logistik', compact('areaList', 'periodeList', 'periodeDefault'));
+}
     public function dataLogistikAjax(Request $request)
     {
         return app(LogistikController::class)->dataLogistikAjax($request);
@@ -1613,182 +1630,35 @@ class SalesController extends Controller
         return app(LogistikController::class)->dataLogistikDetail($request);
     }
     /** Export Data Logistik (Sales): 1 baris = shipment + tujuan, ikut filter halaman. Streaming CSV. */
-    public function dataLogistikExport(Request $request)
-    {
-        @set_time_limit(0);
-        @ini_set('memory_limit', '512M');
-
-        $n = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
-
-        // ---- filter (dist channel + periode shipment dikunci seperti halaman Sales) ----
-        $q = DB::table('logistik_pengiriman');
-        $this->filterByDistChannel($q);
-
-        $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
-        if ($areas) $q->whereIn('area', $areas);
-
-        $col  = $request->input('tgl_basis') === 'rencana_kirim' ? 'rencana_kirim' : 'tanggal_naik_logistik';
-        $from = $request->input('date_from');
-        $to   = $request->input('date_to');
-        if ($from && $to && $from > $to) [$from, $to] = [$to, $from];
-
-        if ($from) $q->whereDate($col, '>=', $from);
-        if ($to)   $q->whereDate($col, '<=', $to);
-
-        // bulan dari dropdown berupa angka 1-12 (bukan "YYYY-MM")
-        $mo = $request->input('month');
-        if (!is_array($mo) && ctype_digit((string) $mo)) $q->whereMonth($col, (int) $mo);
-        $yr = $request->input('year');
-        if (!is_array($yr) && ctype_digit((string) $yr)) $q->whereYear($col, (int) $yr);
-
-        // ---- agregasi per shipment + tujuan ----
-        $q->selectRaw("
-            MAX(DATE(tanggal_naik_logistik))   AS tgl_naik,
-            MAX(DATE(rencana_kirim))           AS rencana_kirim,
-            MAX(transport_lead_time)           AS lead_time,
-            MAX(planner)                       AS planner,
-            MAX(no_shipment)                   AS no_shipment,
-            MAX(dist_channel)                  AS dist_channel,
-            COALESCE(tujuan,'')                AS tujuan,
-            MAX(area)                          AS area,
-            MAX(pulau)                         AS pulau,
-            MAX(mobil)                         AS mobil,
-            SUM(COALESCE(total_do_qty_car,0))  AS qty,
-            SUM(COALESCE(nilai_muatan,0))      AS nilai,
-            MAX(COALESCE(biaya_kirim,0))       AS biaya,
-            MAX({$n('kubikasi')})              AS kubikasi,
-            MAX({$n('tonase')})                AS tonase,
-            SUM({$n('total_kubik')})           AS total_kubik,
-            SUM({$n('total_tonase')})          AS total_tonase,
-            MAX(kategori_ekspedisi)            AS kategori,
-            MAX(ekpedisi)                      AS ekspedisi,
-            MAX(DATE(tanggal_dpt_unit))        AS tgl_dapat_unit,
-            MAX(DATE(estimasi_tiba))           AS tgl_estimasi,
-            MAX(tanggal_tiba)                  AS tgl_tiba,
-            MAX(tanggal_bongkar)               AS tgl_bongkar,
-            MAX({$n('overstay_days')})         AS overstay,
-            COUNT(*)                           AS jml_do
-        ")
-            ->groupByRaw("COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)), COALESCE(tujuan,'')")
-            ->orderByRaw('CAST(MAX(no_shipment) AS UNSIGNED) ASC')
-            ->orderBy('tujuan');
-
-        $headers = [
-            'Tanggal Naik Logistik',
-            'Rencana Kirim',
-            'Lead Time',
-            'No Shipment',
-            'Dist Channel',
-            'Tujuan',
-            'Area',
-            'Pulau',
-            'Mobil',
-            'Jumlah DO',
-            'Delivery Quantity',
-            'Nilai Muatan',
-            'Biaya Kirim',
-            'CR (%)',
-            'Kubikasi',
-            'Tonase',
-            'Total Kubik',
-            'Total Tonase',
-            'Hasil Kubik (%)',
-            'Hasil Tonase (%)',
-            'Kategori Ekspedisi',
-            'Ekspedisi',
-            'Tanggal Dapat Unit',
-            'Tanggal Estimasi',
-            'Tanggal Tiba',
-            'Tanggal Bongkar',
-            'SLA Tiba',
-            'Overstay (hari)',
-            'SLA Bongkar',
-        ];
-
-        $d   = fn($v) => $v ? date('d-m-Y', strtotime($v)) : '';
-        $dt  = fn($v) => $v ? date('d-m-Y H:i', strtotime($v)) : '';
-        $num = fn($v) => $v === null ? '' : round((float) $v, 2);
-
-        $filename = 'data_logistik_' . date('Ymd_His') . '.csv';
-
-        return response()->streamDownload(function () use ($q, $headers, $d, $dt, $num) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            fwrite($out, "sep=;\r\n");   // <- tambahkan ini
-            fputcsv($out, $headers, ';');
-
-            foreach ($q->cursor() as $r) {
-                $nilai = (float) $r->nilai;
-                $cr    = $nilai > 0 ? ((float) $r->biaya / $nilai) * 100 : null;
-                $hk    = (float) $r->kubikasi > 0 ? ((float) $r->total_kubik  / (float) $r->kubikasi) * 100 : null;
-                $ht    = (float) $r->tonase   > 0 ? ((float) $r->total_tonase / (float) $r->tonase)   * 100 : null;
-
-                $slaTiba = ($r->tgl_tiba && $r->tgl_estimasi)
-                    ? (date('Y-m-d', strtotime($r->tgl_tiba)) <= $r->tgl_estimasi ? 'On Time' : 'Delay') : '';
-                $slaBongkar = $r->tgl_bongkar
-                    ? (((float) $r->overstay) <= 0 ? 'On Time' : 'Delay') : '';
-
-                fputcsv($out, [
-                    $d($r->tgl_naik),
-                    $d($r->rencana_kirim),
-                    $r->lead_time,
-                    $r->no_shipment,
-                    $r->dist_channel,
-                    $r->tujuan,
-                    $r->area,
-                    $r->pulau,
-                    $r->mobil,
-                    $r->jml_do,
-                    $num($r->qty),
-                    $num($r->nilai),
-                    $num($r->biaya),
-                    $num($cr),
-                    $num($r->kubikasi),
-                    $num($r->tonase),
-                    $num($r->total_kubik),
-                    $num($r->total_tonase),
-                    $num($hk),
-                    $num($ht),
-                    $r->kategori,
-                    $r->ekspedisi,
-                    $d($r->tgl_dapat_unit),
-                    $d($r->tgl_estimasi),
-                    $dt($r->tgl_tiba),
-                    $dt($r->tgl_bongkar),
-                    $slaTiba,
-                    $num($r->overstay),
-                    $slaBongkar,
-                ], ';');
-            }
-            fclose($out);
-        }, $filename, [
-            'Content-Type'  => 'text/csv; charset=UTF-8',
-            'Cache-Control' => 'no-store',
-            'X-Accel-Buffering' => 'no',
-        ]);
-    }
-
+  public function dataLogistikExport(Request $request)
+{
+    return app(LogistikController::class)->export($request);
+}
     /* =====================================================================
      |  PASURUAN - DATA LOGISTIK (AJAX, per shipment + tujuan)
      * ===================================================================== */
-    public function dataLogistikPasuruan()
-    {
-        $plannerQuery = LogistikPengirimanPasuruan::select('planner_pasuruan')
-            ->whereNotNull('planner_pasuruan')
-            ->where('planner_pasuruan', '!=', '');
-        $this->filterByDistChannelPasuruan($plannerQuery);
+ public function dataLogistikPasuruan(Request $request)
+{
+    $q = DB::table('logistik_pengiriman_pasuruan');
+    $this->scopeDistChannel($q, 'dist_channel_pasuruan');
+    $this->batasPeriode($q, 'periode_shipment_pasuruan');
 
-        $planners = $plannerQuery->distinct()->orderBy('planner_pasuruan')->pluck('planner_pasuruan');
+    $list = fn($c) => (clone $q)->whereNotNull($c)->where($c, '!=', '')->distinct()->orderBy($c)->pluck($c);
+    $planners = $list('planner_pasuruan');
+    $areas    = $list('area_pasuruan');
 
-        $areaQuery = LogistikPengirimanPasuruan::select('area_pasuruan')
-            ->whereNotNull('area_pasuruan')
-            ->where('area_pasuruan', '!=', '');
-        $this->filterByDistChannelPasuruan($areaQuery);
+    $periodeList = $list('periode_shipment_pasuruan')
+        ->sortByDesc(fn($p) => substr($p, 3) . substr($p, 0, 2))->values();
 
-        $areas = $areaQuery->distinct()->orderBy('area_pasuruan')->pluck('area_pasuruan');
+    $periodeDefault = self::PERIODE_SHIPMENT;
+    $m = $request->query('month'); // link dari dashboard: YYYY-MM
+    if (is_string($m) && preg_match('/^(\d{4})-(\d{2})$/', $m, $x)) $periodeDefault = "{$x[2]}-{$x[1]}";
+    if (substr($periodeDefault, 3) . substr($periodeDefault, 0, 2) < '202612') $periodeDefault = self::PERIODE_SHIPMENT;
+    if (!$periodeList->contains($periodeDefault)) $periodeList->prepend($periodeDefault);
 
-        return view('sales.data_logistik_pasuruan', compact('planners', 'areas'));
-    }
+    return view('sales.data_logistik_pasuruan',
+        compact('planners', 'areas', 'periodeList', 'periodeDefault'));
+}
 
     /** jumlah per shipment + tujuan untuk baris yang tampil di halaman ini */
     private function groupAggPasuruan($rows): array
@@ -2285,6 +2155,23 @@ class SalesController extends Controller
             $r->kirim_kontribusi_pasuruan !== null ? $fmtRupiah($r->kirim_kontribusi_pasuruan) : '-',
             $optimalCustHtml,
             $r->reason_pengiriman_optimal_customer_pasuruan ?: '-',
+            $r->periode_shipment_pasuruan ?: '-',
+$r->kota_pasuruan,
+$r->sales_document_pasuruan,
+$r->customer_reference_pasuruan,
+$fmtDate($r->contract_end_date_pasuruan),
+$r->no_do_pasuruan,
+$r->no_delivery_pasuruan,
+$r->nama_driver_pasuruan,
+$r->no_pol_pasuruan,
+$fmtRupiah($r->biaya_kuli_pasuruan),
+$fmtRupiah((float) $r->actual_delivery_quantity_pasuruan * (float) $r->biaya_kuli_pasuruan),
+$estAdmin = ($r->rencana_kirim_pasuruan && $r->transport_lead_time_pasuruan)
+    ? date('d-m-Y', strtotime($r->rencana_kirim_pasuruan . ' +' . (int) $r->transport_lead_time_pasuruan . ' days'))
+    : '-',
+$estAdmin === '-' ? '-'
+    : (strtotime(date('Y-m-d', strtotime($r->tanggal_tiba_pasuruan ?: 'now'))) <= strtotime($estAdmin)
+        ? ($r->tanggal_tiba_pasuruan ? 'On Time' : 'Belum Tiba') : 'Delay'),
         ];
     }
 
@@ -2405,5 +2292,11 @@ class SalesController extends Controller
     public function monitoring()
     {
         return redirect()->route('monitoring.dashboard');
+    }
+
+    /** batas awal data: periode shipment Desember 2026 */
+    private function batasPeriode($query, string $kolom = 'periode_shipment')
+    {
+        return $query->whereRaw("STR_TO_DATE(CONCAT('01-', {$kolom}), '%d-%m-%Y') >= '2026-12-01'");
     }
 }

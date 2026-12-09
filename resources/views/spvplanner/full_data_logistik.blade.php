@@ -859,6 +859,14 @@
                 justify-content: center;
             }
         }
+        .sw-lock { position: relative; display: inline-block; width: 54px; height: 30px; }
+.sw-lock input { opacity: 0; width: 0; height: 0; }
+.sw-lock .slider { position: absolute; inset: 0; background: #94a3b8; border-radius: 999px; cursor: pointer; transition: .25s; }
+.sw-lock .slider::before { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .25s; }
+.sw-lock input:checked + .slider { background: #dc2626; }
+.sw-lock input:checked + .slider::before { transform: translateX(24px); }
+.sw-lock input:disabled + .slider { opacity: .6; cursor: wait; }
+.lock-state { font-weight: 700; font-size: 15px; }
     </style>
 </head>
 
@@ -1122,6 +1130,22 @@
                     @include('cocoklogi')
                 </div>
             </div>
+
+            <div class="ag">
+    <div class="ag-title">Kunci Urutan Planner</div>
+    <div class="ag-row">
+        <label class="sw-lock">
+            <input type="checkbox" id="swLockUrutan" {{ $lockUrutan ? 'checked' : '' }}>
+            <span class="slider"></span>
+        </label>
+        <span id="lblLockUrutan" class="lock-state" style="color:{{ $lockUrutan ? '#dc2626' : '#16a34a' }}">
+            {{ $lockUrutan ? '🔒 LOCK AKTIF' : '🔓 LOCK MATI' }}
+        </span>
+    </div>
+    <p class="tool-sub" style="max-width:280px">
+        Aktif: planner wajib mengisi shipment tanggal sebelumnya sampai keluar gudang dulu.
+    </p>
+</div>
 
             <div class="ag ag-danger">
                 <div class="ag-title">Zona Bahaya</div>
@@ -2141,6 +2165,31 @@
                 }
                 table.ajax.reload();
             });
+
+            // ---------- saklar lock urutan shipment ----------
+$('#swLockUrutan').on('change', function () {
+    const $sw = $(this), on = this.checked;
+
+    if (!confirm(on
+        ? 'Aktifkan lock urutan? Planner tidak bisa mengisi shipment tanggal berikutnya sebelum yang lebih lama selesai.'
+        : 'Matikan lock urutan? Planner bebas mengisi shipment tanggal berapa pun.')) {
+        $sw.prop('checked', !on);
+        return;
+    }
+
+    $sw.prop('disabled', true);
+    $.post("{{ route('spvplanner.lockUrutan') }}", { aktif: on ? 1 : 0 })
+        .done(function (res) {
+            $('#lblLockUrutan')
+                .text(res.aktif ? '🔒 LOCK AKTIF' : '🔓 LOCK MATI')
+                .css('color', res.aktif ? '#dc2626' : '#16a34a');
+        })
+        .fail(function (xhr) {
+            $sw.prop('checked', !on);
+            alert((xhr.responseJSON && xhr.responseJSON.message) || 'Gagal mengubah pengaturan lock.');
+        })
+        .always(function () { $sw.prop('disabled', false); });
+});
 
             // ---------- hapus sesuai filter ----------
             $('#btnDeleteFiltered').on('click', function(e) {

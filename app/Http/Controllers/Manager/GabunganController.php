@@ -193,6 +193,10 @@ private function kecualikanTujuan($q, string $col): void
 
     $this->scopeJakarta($jakarta);
 $this->scopePasuruan($pasuruan);
+    if ($this->kenaBatas()) {
+        $this->batasPeriode($jakarta);
+        $this->batasPeriode($pasuruan, 'periode_shipment_pasuruan');
+    }
 $this->kecualikanTujuan($jakarta, 'tujuan');
 $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
         return DB::query()->fromSub($jakarta->unionAll($pasuruan), 'v');
@@ -380,6 +384,7 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
         $this->normalizeRequest($request);
 
         $query = DB::table('v_logistik_gabungan');
+        if ($this->kenaBatas()) $this->batasPeriode($query);
         $this->applyFilter($query, $request);
 
         $name = 'laporan_gabungan_' . date('Ymd_His') . '.xlsx';
@@ -1257,6 +1262,7 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
 
         // manager: kosong; sales: batasi periode + dist_channel
        $pasuruan ? $this->scopePasuruan($q) : $this->scopeJakarta($q);
+        if ($this->kenaBatas()) $this->batasPeriode($q, 'periode_shipment' . $sfx);
 $this->kecualikanTujuan($q, 'tujuan' . $sfx);
 
         $tujuan !== ''
@@ -1376,5 +1382,18 @@ $this->kecualikanTujuan($q, 'tujuan' . $sfx);
         $file = 'alert_' . $tipe . '_' . Str::slug($nama) . '_' . ($periode ?: 'semua') . '.xlsx';
 
         return Excel::download(new AlertExport($q->get(), self::GUDANG), $file);
+    }
+
+    /** hanya Manager & Sales; controller turunan SPV tidak ikut dibatasi */
+    private function kenaBatas(): bool
+    {
+        return static::class === self::class
+            || $this instanceof \App\Http\Controllers\Sales\SalesGabunganController;
+    }
+
+    /** batas awal data: periode shipment Desember 2026 */
+    private function batasPeriode($query, string $kolom = 'periode_shipment')
+    {
+        return $query->whereRaw("STR_TO_DATE(CONCAT('01-', {$kolom}), '%d-%m-%Y') >= '2026-12-01'");
     }
 }

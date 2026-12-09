@@ -50,7 +50,48 @@ private const AREA_LEAD_TIME = [
     'SULAWESI_UTARA' => 14, 'SUMATERA_BARAT' => 3, 'SUMATERA_SELATAN' => 2,
     'SUMATERA_UTARA' => 5, 'YOGYAKARTA' => 2,
 ];
-    /* =====================================================
+private const LOCK_FILE = 'app/planner_lock_urutan.json';
+
+/** cache per request, supaya tidak baca file berkali-kali (dipanggil per baris di tabel planner) */
+private static ?bool $lockMemo = null;
+
+/** true = lock urutan tanggal_shipment di planner aktif. Default MATI. */
+public static function lockUrutanAktif(): bool
+{
+    if (self::$lockMemo !== null) {
+        return self::$lockMemo;
+    }
+
+    $file = storage_path(self::LOCK_FILE);
+    $on   = false;
+
+    if (is_file($file)) {
+        $j  = json_decode((string) @file_get_contents($file), true);
+        $on = !empty($j['aktif']);
+    }
+
+    return self::$lockMemo = $on;
+}
+
+public function toggleLockUrutan(Request $request)
+{
+    $this->guardSpvPlanner();
+
+    $on   = $request->boolean('aktif');
+    $file = storage_path(self::LOCK_FILE);
+
+    @mkdir(dirname($file), 0775, true);
+    file_put_contents($file, json_encode([
+        'aktif'      => $on,
+        'updated_at' => now()->toDateTimeString(),
+        'by'         => auth()->id(),
+    ]), LOCK_EX);
+
+    self::$lockMemo = $on;
+    \Illuminate\Support\Facades\Cache::forget('planner.bloker');
+
+    return response()->json(['success' => true, 'aktif' => $on]);
+}    /* =====================================================
      * GROUP HELPERS (sama dengan SpvMonitoringController)
      * ===================================================== */
 
@@ -2767,49 +2808,142 @@ private function leadTimeArea(?string $area, $fallback = null): ?int
     /* =====================================================
      * DASHBOARD (ringkas)
      * ===================================================== */
-    public function dashboard()
+       public function dashboard(Request $request)
     {
-        $shipments = DB::table('logistik_pengiriman')
-            ->orderBy('no_shipment')
-            ->get()
-            ->groupBy('no_shipment')
-            ->map(fn($group) => $group->first());
+        $key = 'spvplanner.dashboard.' . md5(json_encode($request->query()));
 
-        $total_data = $shipments->count();
+        $data = \Illuminate\Support\Facades\Cache::remember($key, 120, function () use ($request) {
+            $sfx = ['', '_2', '_3', '_4', '_5'];   // KACS, SENTUL, CCIE, P5, FIFATEX
+            $f   = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
+            $e   = fn($c) => "NULLIF(TRIM({$c}), '') IS NULL";
+            $fl  = fn($c) => "NULLIF(TRIM(l.{$c}), '') IS NOT NULL";
 
-        $armada = $shipments->filter(fn($row) => !empty($row->rencana_kirim) && !empty($row->tanggal_dpt_unit))->count();
+            // 1 baris wakil per no_shipment + tujuan
+            $repQuery = fn() => DB::table('logistik_pengiriman')->whereIn('id', function ($sub) {
+                $sub->from('logistik_pengiriman')
+                    ->selectRaw('MIN(id)')
+                    ->groupByRaw("COALESCE(NULLIF(TRIM(no_shipment),''), CONCAT('id', id)), COALESCE(tujuan,'')");
+            });
 
-        $belum_armada = $shipments->filter(fn($row) => empty($row->rencana_kirim) || empty($row->tanggal_dpt_unit))->count();
+            // 1 baris wakil per no_shipment
+            $repShipment = fn() => DB::table('logistik_pengiriman as l')->joinSub(
+                DB::table('logistik_pengiriman')->selectRaw('MIN(id) AS id')->groupByRaw("COALESCE(no_shipment,'')"),
+                'r', 'r.id', '=', 'l.id'
+            );
 
-        $ontime = $shipments->filter(function ($row) {
-            return !empty($row->tanggal_tiba_gudang)
-                || !empty($row->tanggal_tiba_gudang_2)
-                || !empty($row->tanggal_tiba_gudang_3);
-        })->count();
+            // ===== kartu angka =====
+            $adaTiba = '(' . implode(' OR ', array_map(fn($s) => $fl("tanggal_tiba_gudang{$s}"), $sfx)) . ')';
 
-        $delay = $shipments->filter(function ($row) {
-            return !empty($row->tanggal_dpt_unit)
-                && empty($row->tanggal_tiba_gudang)
-                && empty($row->tanggal_tiba_gudang_2)
-                && empty($row->tanggal_tiba_gudang_3);
-        })->count();
+            $agg = $repShipment()->selectRaw("
+                COUNT(*) AS total_data,
+                SUM(CASE WHEN {$fl('rencana_kirim')} AND {$fl('tanggal_dpt_unit')} THEN 1 ELSE 0 END) AS armada,
+                SUM(CASE WHEN {$adaTiba} THEN 1 ELSE 0 END) AS ontime,
+                SUM(CASE WHEN {$fl('tanggal_dpt_unit')} AND NOT {$adaTiba} THEN 1 ELSE 0 END) AS delay
+            ")->first();
 
-        $summary_area = $shipments
-            ->groupBy('area')
-            ->map(fn($group) => count($group))
-            ->sortDesc()
-            ->take(10);
+            $total_data   = (int) $agg->total_data;
+            $armada       = (int) $agg->armada;
+            $belum_armada = $total_data - $armada;
+            $ontime       = (int) $agg->ontime;
+            $delay        = (int) $agg->delay;
 
-        return view('spvplanner.dashboard', compact(
-            'total_data',
-            'ontime',
-            'delay',
-            'armada',
-            'belum_armada',
-            'summary_area'
-        ));
+            $summary_area = $repShipment()
+                ->selectRaw("COALESCE(l.area,'') AS area, COUNT(*) AS total")
+                ->groupByRaw("COALESCE(l.area,'')")
+                ->orderByDesc('total')
+                ->limit(10)
+                ->pluck('total', 'area');
+
+            // ===== In Transit =====
+            $transit = $repQuery()->whereRaw($e('tanggal_tiba'))
+                ->whereRaw('(' . implode(' OR ', array_map(fn($s) => $f("tanggal_keluar_gudang{$s}"), $sfx)) . ')');
+            foreach ($sfx as $s) {
+                $transit->whereRaw('NOT ((' . $f("planning_loading{$s}") . ' OR ' . $f("tanggal_tiba_gudang{$s}")
+                    . ') AND ' . $e("tanggal_keluar_gudang{$s}") . ')');
+            }
+            $total_in_transit = $this->applyFilter($transit, $request)->distinct()->count('no_shipment');
+
+            // ===== In Gudang (1 = selesai gudang) =====
+            $gantung = [];
+            foreach ($sfx as $s) {
+                $gantung[] = '((' . $f("planning_loading{$s}") . ' OR ' . $f("tanggal_tiba_gudang{$s}") . ') AND '
+                    . $e("tanggal_keluar_gudang{$s}") . ')';
+            }
+            $adaKeluar  = '(' . implode(' OR ', array_map(fn($s) => $f("tanggal_keluar_gudang{$s}"), $sfx)) . ')';
+            $selesaiSql = "CASE WHEN {$adaKeluar} AND NOT (" . implode(' OR ', $gantung) . ") THEN 1 ELSE 0 END";
+
+            $total_in_gudang = $this->applyFilter(
+                $repQuery()->whereRaw($selesaiSql . ' = 0'),
+                $request
+            )->distinct()->count('no_shipment');
+
+            // ===== keluar gudang terakhir (gudang terakhir yang terisi) belum diinput =====
+            $lk = 'CASE ';
+            foreach (array_reverse($sfx) as $s) {
+                $lk .= 'WHEN (' . $f("planning_loading{$s}")
+                    . ' OR ' . $f("tanggal_tiba_gudang{$s}")
+                    . ' OR ' . $f("tanggal_keluar_gudang{$s}")
+                    . ') THEN (' . $e("tanggal_keluar_gudang{$s}") . ') ';
+            }
+            $lk .= 'ELSE 1 END';
+
+            // tiba gudang terakhir + planning gudang yang sama
+            $tiba     = array_map(fn($s) => "tanggal_tiba_gudang{$s}", $sfx);
+            $plan     = array_map(fn($s) => "planning_loading{$s}", $sfx);
+            $greatest = 'GREATEST(' . implode(',', array_map(fn($c) => "COALESCE({$c},'1900-01-01')", $tiba)) . ')';
+
+            $whenT = $whenP = '';
+            foreach (array_reverse(array_keys($tiba)) as $i) {
+                $cond = $i === 0
+                    ? "{$tiba[0]} IS NOT NULL"
+                    : "{$tiba[$i]} IS NOT NULL AND {$tiba[$i]} = {$greatest}";
+                $whenT .= "WHEN {$cond} THEN {$tiba[$i]} ";
+                $whenP .= "WHEN {$cond} THEN {$plan[$i]} ";
+            }
+            $lastTiba     = "CASE {$whenT} ELSE NULL END";
+            $lastPlanning = "CASE {$whenP} ELSE NULL END";
+
+            // ===== Summary Planner per Orang =====
+            $summary_planner = $repQuery()
+                ->selectRaw("planner,
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN NULLIF(TRIM(rencana_kirim),'') IS NULL
+                               OR NULLIF(TRIM(tanggal_dpt_unit),'') IS NULL THEN 1 ELSE 0 END) AS total_belum_armada,
+                    SUM(CASE WHEN ({$lastPlanning}) IS NOT NULL AND ({$lastTiba}) IS NOT NULL
+                               AND DATE({$lastTiba}) <= DATE({$lastPlanning}) THEN 1 ELSE 0 END) AS total_ontime,
+                    SUM(CASE WHEN ({$lastPlanning}) IS NOT NULL AND ({$lastTiba}) IS NOT NULL
+                               AND DATE({$lastTiba}) > DATE({$lastPlanning}) THEN 1 ELSE 0 END) AS total_delay")
+                ->whereNotNull('planner')->where('planner', '!=', '')
+                ->groupBy('planner')
+                ->orderByDesc('total')
+                ->get();
+
+            // ===== alert per planner per periode (kunci UPPERCASE supaya Adit/ADIT tetap ketemu) =====
+            $alert_planner = $repQuery()
+                ->selectRaw('planner AS nama, periode_shipment, COUNT(*) AS total')
+                ->whereNotNull('planner')->where('planner', '!=', '')
+                ->whereRaw("({$lk}) = 1")
+                ->groupBy('planner', 'periode_shipment')
+                ->orderByRaw('RIGHT(periode_shipment, 4), LEFT(periode_shipment, 2)')
+                ->get()
+                ->groupBy(fn($r) => strtoupper(trim((string) $r->nama)));
+
+            return compact(
+                'total_data',
+                'ontime',
+                'total_in_transit',
+                'total_in_gudang',
+                'delay',
+                'armada',
+                'belum_armada',
+                'summary_area',
+                'summary_planner',
+                'alert_planner'
+            );
+        });
+
+        return view('spvplanner.dashboard', $data);
     }
-
     public function archive()
     {
         DB::transaction(function () {
@@ -2902,7 +3036,9 @@ private function leadTimeArea(?string $area, $fallback = null): ?int
             ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
             ->pluck('periode_shipment');
 
-        return view('spvplanner.full_data_logistik', compact('picList', 'areaList', 'periodeList'));
+$lockUrutan = self::lockUrutanAktif();
+
+return view('spvplanner.full_data_logistik', compact('picList', 'areaList', 'periodeList', 'lockUrutan'));
     }
 
     /* =====================================================

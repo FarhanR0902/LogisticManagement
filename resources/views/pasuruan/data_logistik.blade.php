@@ -73,8 +73,6 @@
             font-size: 16px;
         }
 
-        /* Zebra */
-
         tbody tr:nth-child(even) {
             background: #f8fafc;
         }
@@ -144,50 +142,6 @@
 
         .filter-box a:hover {
             background: #dc2626;
-        }
-
-        /* ================= IMPORT BOX ================= */
-
-        .import-box {
-            background: #fff;
-            padding: 20px;
-            border-radius: 16px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
-            margin-bottom: 20px;
-        }
-
-        .import-box form {
-            display: flex;
-            gap: 12px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        .import-box input[type=file] {
-            padding: 13px;
-            border: 2px dashed #cbd5e1;
-            border-radius: 10px;
-            background: #f8fafc;
-            font-size: 16px;
-        }
-
-        .import-box input[type=file]:hover {
-            border-color: #2563eb;
-        }
-
-        .import-box button {
-            padding: 13px 20px;
-            border: none;
-            border-radius: 10px;
-            background: linear-gradient(135deg, #3b82f6, #2563eb);
-            color: white;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-
-        .import-box button:hover {
-            transform: translateY(-2px);
         }
 
         /* ================= ARCHIVE / DELETE BUTTONS ================= */
@@ -308,22 +262,6 @@
             background: #64748b;
         }
 
-        .badge-green {
-            background: #22c55e;
-        }
-
-        .badge-red {
-            background: #ef4444;
-        }
-
-        .badge-gray {
-            background: #64748b;
-        }
-
-        .badge-orange {
-            background: #f97316;
-        }
-
         .bg-success {
             background: #22c55e !important;
         }
@@ -345,23 +283,6 @@
             max-width: 130px !important;
             font-size: 15px;
             text-align: center;
-        }
-
-        /* ================= DATATABLE ================= */
-
-        .dataTables_wrapper {
-            font-size: 16px;
-        }
-
-        .dataTables_filter input {
-            padding: 9px 14px !important;
-            border-radius: 8px !important;
-            font-size: 16px !important;
-        }
-
-        .dataTables_length select {
-            padding: 7px 12px !important;
-            font-size: 16px !important;
         }
 
         /* ================= RESPONSIVE ================= */
@@ -391,19 +312,16 @@
                 padding: 10px;
             }
 
-            .filter-box form,
-            .import-box form {
+            .filter-box form {
                 flex-direction: column;
                 align-items: stretch;
             }
 
             .filter-box input,
             .filter-box select,
-            .filter-box button,
-            .import-box button {
+            .filter-box button {
                 width: 100%;
             }
-
 
             .action-bar {
                 flex-direction: column;
@@ -429,46 +347,25 @@
             box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
         }
 
-        /* Hijau */
         .badge-success {
             background: linear-gradient(135deg, #16a34a, #22c55e);
         }
 
-        /* Kuning */
         .badge-warning {
             background: linear-gradient(135deg, #f59e0b, #fbbf24);
             color: #222;
         }
 
-        /* Biru */
         .badge-info {
             background: linear-gradient(135deg, #2563eb, #3b82f6);
         }
 
-        /* Merah */
         .badge-danger {
             background: linear-gradient(135deg, #dc2626, #ef4444);
         }
 
-        /* Abu */
         .badge-secondary {
             background: linear-gradient(135deg, #00e5ff, #9ca3af);
-        }
-
-        .badge-green {
-            background: #22c55e;
-        }
-
-        .badge-red {
-            background: #ef4444;
-        }
-
-        .badge-gray {
-            background: #6b7280;
-        }
-
-        .badge-orange {
-            background: #f97316;
         }
 
         .badge.gray {
@@ -506,7 +403,6 @@
             font-weight: 500;
         }
 
-        /* Show entries */
         .dataTables_length select {
             font-size: 16px !important;
             padding: 10px 14px !important;
@@ -514,7 +410,6 @@
             height: 42px;
         }
 
-        /* Search box */
         .dataTables_filter input {
             font-size: 16px !important;
             padding: 10px 14px !important;
@@ -523,13 +418,11 @@
             border-radius: 10px !important;
         }
 
-        /* Info text */
         .dataTables_info {
             font-size: 16px !important;
             padding-top: 15px !important;
         }
 
-        /* Pagination */
         .dataTables_paginate .paginate_button {
             font-size: 15px !important;
             padding: 8px 14px !important;
@@ -537,7 +430,6 @@
             border-radius: 8px !important;
         }
 
-        /* Table font lebih besar */
         #tableLogistik td {
             font-size: 15px !important;
         }
@@ -546,14 +438,12 @@
             font-size: 15px !important;
         }
 
-        /* Badge ikut membesar */
         .badge,
         .badge-status {
             font-size: 14px !important;
             padding: 8px 12px !important;
         }
 
-        /* Responsive */
         @media (min-width: 1600px) {
 
             .dataTables_wrapper {
@@ -613,6 +503,11 @@
             color: black;
         }
 
+        .badge-gray {
+            background: #6b7280;
+            color: white;
+        }
+
         .badge-status {
             padding: 8px 12px;
             border-radius: 20px;
@@ -655,23 +550,11 @@
 
         .status-transit {
             background: #2563eb;
-            /* Biru */
         }
 
         .status-unloading {
             background: #f59e0b;
-            /* Orange */
             color: #fff;
-        }
-
-        .status-ontime {
-            background: #16a34a;
-            /* Hijau */
-        }
-
-        .status-delay {
-            background: #dc2626;
-            /* Merah */
         }
 
         .status-ontime {
@@ -690,21 +573,15 @@
             display: inline-flex;
             align-items: center;
             gap: 8px;
-
             padding: 10px 18px;
-
             background: #198754;
             color: #fff !important;
-
             border: none;
             border-radius: 8px;
-
             font-size: 14px;
             font-weight: 600;
-
             text-decoration: none;
             cursor: pointer;
-
             transition: all .25s ease;
             box-shadow: 0 3px 10px rgba(25, 135, 84, .25);
         }
@@ -712,7 +589,6 @@
         .btn-export:hover {
             background: #157347;
             color: #fff !important;
-
             transform: translateY(-2px);
             box-shadow: 0 6px 15px rgba(25, 135, 84, .35);
         }
@@ -882,6 +758,116 @@
                 width: 100%
             }
         }
+
+        /* ===== IMPORT ===== */
+        .tools-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .tool-card {
+            background: #fff;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .tool-title {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .tool-sub {
+            margin: 0;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #64748b;
+        }
+
+        .tool-card form {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .tool-card input[type=file] {
+            flex: 1 1 220px;
+            min-width: 0;
+            padding: 11px;
+            border: 2px dashed #cbd5e1;
+            border-radius: 10px;
+            background: #f8fafc;
+            font-size: 15px;
+        }
+
+        .tool-card input[type=file]:hover {
+            border-color: #2563eb;
+        }
+
+        .btn-primary-x {
+            height: 44px;
+            padding: 0 20px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: #fff;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .btn-primary-x:hover {
+            transform: translateY(-2px);
+        }
+
+        .btn-primary-x:disabled {
+            opacity: .7;
+            cursor: wait;
+            transform: none;
+        }
+
+        .btn-warn-x {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+        }
+
+        .chk-lbl {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            color: #475569;
+            flex-basis: 100%;
+        }
+
+        .chk-lbl input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+        }
+
+        @media (max-width: 1100px) {
+            .tools-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+
+            .tool-card form,
+            .btn-primary-x {
+                width: 100%;
+            }
+        }
     </style>
 
 </head>
@@ -894,14 +880,14 @@
 
         <h2>📦 DATA LOGISTIK</h2>
 
-        {{-- ================= NOTIFIKASI ================= --}}
+        {{-- NOTIFIKASI --}}
         @if(session('success'))
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:16px 20px;border-radius:12px;margin-bottom:20px;">
             ✅ {{ session('success') }}
         </div>
         @endif
 
-        {{-- ===== CATATAN UPDATE (dari tombol Update Qty / PGI) ===== --}}
+        {{-- CATATAN UPDATE (dari tombol Update Qty / PGI) --}}
         @if(session('not_found_list'))
         <details style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;padding:14px 20px;border-radius:12px;margin-bottom:20px;">
             <summary style="cursor:pointer;font-weight:600;">Catatan update ({{ count(session('not_found_list')) }})</summary>
@@ -919,51 +905,254 @@
         </div>
         @endif
 
-        {{-- ================= HASIL IMPORT ================= --}}
+        {{-- HASIL IMPORT --}}
         @if($r = session('import_result'))
         <div style="background:#fff;border-radius:16px;padding:20px;margin-bottom:20px;box-shadow:0 4px 16px rgba(0,0,0,.08);
             border-left:6px solid {{ ($r['failed'] ?? 0) > 0 ? '#f59e0b' : '#16a34a' }};">
 
             <div style="font-size:20px;font-weight:700;margin-bottom:12px;">
-                {{ ($r['failed'] ?? 0) > 0 ? '⚠️ Import selesai, sebagian gagal' : '✅ Import berhasil' }}
+                {{ ($r['failed'] ?? 0) > 0 ? '⚠️ Import selesai, sebagian gagal' : '✅ Import selesai' }}
             </div>
 
             <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-                <span class="badge green">✅ {{ number_format($r['success'] ?? 0) }} data berhasil</span>
-                <span class="badge blue">➕ {{ number_format($r['inserted'] ?? 0) }} baru</span>
+                <span class="badge blue">➕ {{ number_format($r['inserted'] ?? 0) }} data baru</span>
                 <span class="badge orange">🔄 {{ number_format($r['updated'] ?? 0) }} diperbarui</span>
+                <span class="badge yellow">⚡ {{ number_format($r['berbeda'] ?? 0) }} beda di Excel (belum ditimpa)</span>
                 <span class="badge gray">🟰 {{ number_format($r['unchanged'] ?? 0) }} tidak berubah</span>
-                <span class="badge gray">⏭ {{ number_format($r['skipped'] ?? 0) }} dilewati</span>
+                <span class="badge badge-default">♻️ {{ number_format($r['skipped_existing'] ?? 0) }} sudah ada</span>
+                <span class="badge red">📭 {{ number_format($r['missing_total'] ?? 0) }} ada di DB, tidak ada di Excel</span>
+                <span class="badge gray">⏭ {{ number_format($r['skipped'] ?? 0) }} dilewati (No Shipment kosong)</span>
                 @if(($r['failed'] ?? 0) > 0)
                 <span class="badge red">❌ {{ number_format($r['failed']) }} gagal</span>
                 @endif
+                <span class="badge badge-default">📦 {{ number_format($r['shipments'] ?? 0) }} no shipment</span>
             </div>
 
-            <div style="font-size:14px;color:#64748b;">
-                Dilewati = No Shipment kosong.<br>
-                Tidak berubah = DO sudah ada dan datanya sama persis dengan Excel.
+            {{-- 1. RINGKASAN PER TANGGAL SHIPMENT --}}
+            @if(!empty($r['by_date']))
+            <div style="margin-top:14px;font-weight:600;color:#2563eb;">Ringkasan per Tanggal Shipment</div>
+            <div style="max-height:320px;overflow:auto;margin-top:6px;">
+                <table style="font-size:14px;">
+                    <thead>
+                        <tr>
+                            <th>Tanggal Shipment</th>
+                            <th>➕ Baru</th>
+                            <th>🔄 Diperbarui</th>
+                            <th>⚡ Beda (belum ditimpa)</th>
+                            <th>🟰 Tidak Berubah</th>
+                            <th>♻️ Sudah Ada</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($r['by_date'] as $d)
+                        <tr>
+                            <td><b>{{ $d['tanggal'] }}</b></td>
+                            <td style="{{ $d['baru'] > 0 ? 'font-weight:700;color:#2563eb;' : '' }}">{{ number_format($d['baru']) }}</td>
+                            <td style="{{ $d['diperbarui'] > 0 ? 'font-weight:700;color:#d97706;' : '' }}">{{ number_format($d['diperbarui']) }}</td>
+                            <td style="{{ ($d['berbeda'] ?? 0) > 0 ? 'font-weight:700;color:#b45309;' : '' }}">{{ number_format($d['berbeda'] ?? 0) }}</td>
+                            <td>{{ number_format($d['tidak_berubah']) }}</td>
+                            <td>{{ number_format($d['sudah_ada']) }}</td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
             </div>
+            @endif
 
-            @if(!empty($r['skipped_rows']))
-            <details style="margin-top:14px;">
-                <summary style="font-weight:600;color:#64748b;cursor:pointer;">
-                    Baris yang dilewati ({{ count($r['skipped_rows']) }}{{ ($r['skipped'] ?? 0) > count($r['skipped_rows']) ? ' dari ' . $r['skipped'] : '' }})
+            {{-- 2. DATA BARU --}}
+            @if(!empty($r['new_rows']))
+            <details open style="margin-top:14px;">
+                <summary style="font-weight:600;color:#2563eb;cursor:pointer;">
+                    ➕ Data baru ({{ number_format($r['new_rows_total'] ?? count($r['new_rows'])) }} DO)
                 </summary>
-                <div style="max-height:260px;overflow:auto;margin-top:6px;">
+                <div style="max-height:300px;overflow:auto;margin-top:6px;">
                     <table style="font-size:14px;">
                         <thead>
                             <tr>
-                                <th>No Shipment (raw)</th>
+                                <th>Tanggal Shipment</th>
+                                <th>No Shipment</th>
                                 <th>Tujuan</th>
                                 <th>Sales Document</th>
                             </tr>
                         </thead>
                         <tbody>
+                            @foreach(collect($r['new_rows'])->sortByDesc('tgl_sort') as $n)
+                            <tr>
+                                <td>{{ $n['tanggal_shipment'] }}</td>
+                                <td>{{ $n['no_shipment'] }}</td>
+                                <td>{{ $n['tujuan'] }}</td>
+                                <td>{{ $n['sales_document'] ?? '-' }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if(($r['new_rows_total'] ?? 0) > count($r['new_rows']))
+                <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan {{ count($r['new_rows']) }} dari {{ $r['new_rows_total'] }}.</div>
+                @endif
+            </details>
+            @endif
+
+            {{-- 3. PERUBAHAN: LAMA -> BARU --}}
+            @if(!empty($r['changes']))
+            <details open style="margin-top:14px;">
+                <summary style="font-weight:600;color:#d97706;cursor:pointer;">
+                    🔄 Data berbeda dengan Excel ({{ number_format($r['changes_total'] ?? count($r['changes'])) }} DO)
+                </summary>
+                <div style="font-size:13px;color:#64748b;margin:6px 0;">
+                    <b>Sudah diubah</b> = tersimpan ke database (mode "Timpa"). <b>Belum ditimpa</b> = database tetap, hanya info perbedaan Excel.
+                </div>
+                <div style="max-height:400px;overflow:auto;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Tgl Shipment</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>Sales Doc</th>
+                                <th>Status</th>
+                                <th>Kolom</th>
+                                <th>Sebelumnya</th>
+                                <th>Menjadi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($r['changes'] as $c)
+                            @foreach($c['alasan'] as $i => $a)
+                            <tr>
+                                @if($i === 0)
+                                <td rowspan="{{ count($c['alasan']) }}">{{ $c['tanggal_shipment'] }}</td>
+                                <td rowspan="{{ count($c['alasan']) }}">{{ $c['no_shipment'] }}</td>
+                                <td rowspan="{{ count($c['alasan']) }}">{{ $c['tujuan'] }}</td>
+                                <td rowspan="{{ count($c['alasan']) }}">{{ $c['sales_document'] ?? '-' }}</td>
+                                <td rowspan="{{ count($c['alasan']) }}">
+                                    {!! $c['saved'] ? '<span class="badge orange">Sudah diubah</span>' : '<span class="badge yellow">Belum ditimpa</span>' !!}
+                                </td>
+                                @endif
+                                <td><b>{{ $a['kolom'] }}</b></td>
+                                <td style="color:#dc2626;">{{ $a['lama'] === null ? '(kosong)' : \Illuminate\Support\Str::limit($a['lama'], 60) }}</td>
+                                <td style="color:#16a34a;font-weight:600;">{{ \Illuminate\Support\Str::limit($a['baru'], 60) }}</td>
+                            </tr>
+                            @endforeach
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if(($r['changes_total'] ?? 0) > count($r['changes']))
+                <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan {{ count($r['changes']) }} dari {{ $r['changes_total'] }} DO.</div>
+                @endif
+            </details>
+            @endif
+
+            {{-- 4. KETINGGALAN: ADA DI DB, TIDAK ADA DI EXCEL --}}
+            @if(!empty($r['missing_rows']))
+            <details style="margin-top:14px;">
+                <summary style="font-weight:600;color:#dc2626;cursor:pointer;">
+                    📭 Ada di database tapi tidak ada di Excel ({{ number_format($r['missing_total'] ?? count($r['missing_rows'])) }} DO)
+                </summary>
+                <div style="font-size:13px;color:#64748b;margin:6px 0;">
+                    Shipment-nya ada di file, tapi DO ini tidak. Cek apakah DO ini memang dihapus/pindah, atau Excel-nya kurang baris.
+                </div>
+                <div style="max-height:300px;overflow:auto;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Tanggal Shipment</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>Sales Document</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($r['missing_rows'] as $m)
+                            <tr>
+                                <td>{{ $m['tanggal_shipment'] }}</td>
+                                <td>{{ $m['no_shipment'] }}</td>
+                                <td>{{ $m['tujuan'] }}</td>
+                                <td>{{ $m['sales_document'] ?? '-' }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if(($r['missing_total'] ?? 0) > count($r['missing_rows']))
+                <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan {{ count($r['missing_rows']) }} dari {{ $r['missing_total'] }}.</div>
+                @endif
+            </details>
+            @endif
+
+            {{-- 5. BARIS MASUK TAPI DATA KURANG / JANGGAL --}}
+            @if(!empty($r['row_warnings']))
+            <details open style="margin-top:14px;">
+                <summary style="font-weight:600;color:#b45309;cursor:pointer;">
+                    ⚠️ Baris yang masuk tapi datanya kurang/janggal ({{ number_format($r['row_warnings_total'] ?? count($r['row_warnings'])) }} baris)
+                </summary>
+                <div style="max-height:320px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris Excel</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>Sales Doc</th>
+                                <th>Masalah</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($r['row_warnings'] as $w)
+                            <tr>
+                                <td>{{ $w['row'] }}</td>
+                                <td>{{ $w['no_shipment'] }}</td>
+                                <td>{{ $w['tujuan'] }}</td>
+                                <td>{{ $w['sales_document'] ?? '-' }}</td>
+                                <td style="white-space:normal;">
+                                    @foreach($w['masalah'] as $m)
+                                    <div>• {{ $m }}</div>
+                                    @endforeach
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @if(($r['row_warnings_total'] ?? 0) > count($r['row_warnings']))
+                <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan {{ count($r['row_warnings']) }} dari {{ $r['row_warnings_total'] }} baris.</div>
+                @endif
+            </details>
+            @endif
+
+            @if(!empty($r['no_biaya']))
+            <div style="margin-top:8px;color:#b45309;">
+                ⚠️ Shipment tanpa kolom <b>kirim_kontribusi</b> di Excel (biaya kirim memakai data yang sudah tersimpan, kalau belum ada maka 0):
+                <b>{{ implode(', ', $r['no_biaya']) }}</b>
+            </div>
+            @endif
+
+            {{-- Baris dilewati --}}
+            @if(!empty($r['skipped_rows']))
+            <details style="margin-top:14px;">
+                <summary style="font-weight:600;color:#64748b;cursor:pointer;">
+                    Baris yang dilewati / No Shipment kosong ({{ count($r['skipped_rows']) }}{{ ($r['skipped'] ?? 0) > count($r['skipped_rows']) ? ' dari ' . $r['skipped'] : '' }})
+                </summary>
+                <div style="max-height:260px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris Excel</th>
+                                <th>No Shipment (raw)</th>
+                                <th>Tujuan</th>
+                                <th>Sales Document</th>
+                                <th>Alasan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
                             @foreach($r['skipped_rows'] as $s)
                             <tr>
+                                <td>{{ $s['row'] ?? '-' }}</td>
                                 <td>{{ $s['no_shipment_raw'] ?? '-' }}</td>
                                 <td>{{ $s['tujuan'] ?? '-' }}</td>
                                 <td>{{ $s['sales_document'] ?? '-' }}</td>
+                                <td style="white-space:normal;color:#b45309;">{{ $s['alasan'] ?? '-' }}</td>
                             </tr>
                             @endforeach
                         </tbody>
@@ -972,23 +1161,33 @@
             </details>
             @endif
 
+            {{-- Gagal --}}
             @if(($r['failed'] ?? 0) > 0)
             <div style="margin-top:14px;font-weight:600;color:#dc2626;">Baris yang gagal:</div>
             <div style="max-height:260px;overflow:auto;margin-top:6px;">
                 <table style="font-size:14px;">
                     <thead>
                         <tr>
+                            <th>Baris Excel</th>
                             <th>No Shipment</th>
                             <th>Tujuan</th>
-                            <th>Alasan</th>
+                            <th>Sales Doc</th>
+                            <th>Alasan gagal</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach($r['failed_list'] as $f)
                         <tr>
+                            <td>{{ $f['row'] ?? '-' }}</td>
                             <td>{{ $f['no_shipment'] }}</td>
                             <td>{{ $f['tujuan'] }}</td>
-                            <td style="white-space:normal;">{{ \Illuminate\Support\Str::limit($f['error'], 160) }}</td>
+                            <td>{{ $f['sales_document'] ?? '-' }}</td>
+                            <td style="white-space:normal;">
+                                <b style="color:#dc2626;">{{ $f['alasan'] ?? $f['error'] }}</b>
+                                @if(!empty($f['alasan']) && !empty($f['error']))
+                                <div style="font-size:12px;color:#94a3b8;">{{ \Illuminate\Support\Str::limit($f['error'], 200) }}</div>
+                                @endif
+                            </td>
                         </tr>
                         @endforeach
                     </tbody>
@@ -1001,24 +1200,16 @@
             @endif
             @endif
 
+            {{-- Peringatan --}}
             @if(!empty($r['unmatched_tujuan']))
-            <div style="margin-top:12px;color:#b45309;">
-                ⚠️ Tujuan tidak ada di master tujuan: <b>{{ implode(', ', $r['unmatched_tujuan']) }}</b>
-            </div>
+            <div style="margin-top:12px;color:#b45309;">⚠️ Tujuan tidak ada di master tujuan: <b>{{ implode(', ', $r['unmatched_tujuan']) }}</b></div>
             @endif
-
             @if(!empty($r['no_lead_time']))
-            <div style="margin-top:8px;color:#b45309;">
-                ⚠️ Lead time tidak ditemukan (estimasi tiba tidak dihitung): <b>{{ implode(', ', $r['no_lead_time']) }}</b>
-            </div>
+            <div style="margin-top:8px;color:#b45309;">⚠️ Lead time tidak ditemukan (estimasi tiba tidak dihitung): <b>{{ implode(', ', $r['no_lead_time']) }}</b></div>
             @endif
-
             @if(!empty($r['biaya_conflict']))
-            <div style="margin-top:8px;color:#b45309;">
-                ⚠️ Biaya kirim di Excel beda-beda dalam 1 shipment (dipakai baris pertama): <b>{{ implode(', ', $r['biaya_conflict']) }}</b>
-            </div>
+            <div style="margin-top:8px;color:#b45309;">⚠️ Biaya kirim di Excel beda-beda dalam 1 shipment (dipakai baris pertama): <b>{{ implode(', ', $r['biaya_conflict']) }}</b></div>
             @endif
-
             @if(!empty($r['ignored_headers']))
             <details style="margin-top:8px;color:#64748b;">
                 <summary>Header Excel yang diabaikan ({{ count($r['ignored_headers']) }})</summary>
@@ -1028,28 +1219,434 @@
         </div>
         @endif
 
-        <div class="import-box">
-            <form action="{{ route('pasuruan.import') }}" method="POST" enctype="multipart/form-data">
-                @csrf
-                <input type="file" name="file" required accept=".xlsx,.xls,.csv">
-                <button type="submit">📤 Import Excel</button>
-            </form>
+        {{-- HASIL UPDATE QTY / PGI / KUBIK-TONASE --}}
+        @if($u = session('update_result'))
+        @php $ico = fn($o) => $o === true ? '✅' : ($o === false ? '❌' : '➖'); @endphp
+        <div style="background:#fff;border-radius:16px;padding:20px;margin-bottom:20px;box-shadow:0 4px 16px rgba(0,0,0,.08);
+            border-left:6px solid {{ (($u['ship_summary']['gagal'] ?? 0) > 0 || ($u['row_total']['failed'] ?? 0) > 0 || !empty($u['step_errors'])) ? '#f59e0b' : '#16a34a' }};">
 
-            <form action="{{ route('pasuruan.updateQtyPgi') }}" method="POST" enctype="multipart/form-data" style="margin-top:12px;">
-                @csrf
-                <input type="file" name="file" required accept=".xlsx,.xls,.csv">
-                <button type="submit" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
-                    🔄 Update Qty / PGI / Kubik-Tonase
-                </button>
-            </form>
+            <div style="font-size:20px;font-weight:700;margin-bottom:12px;">🔄 Hasil Update Qty / PGI / Kubik-Tonase</div>
+
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+                <span class="badge green">✅ {{ $u['ship_summary']['berhasil'] ?? 0 }} shipment berhasil</span>
+                <span class="badge yellow">⚠️ {{ $u['ship_summary']['peringatan'] ?? 0 }} shipment ada peringatan</span>
+                <span class="badge red">❌ {{ $u['ship_summary']['gagal'] ?? 0 }} shipment ada bagian gagal</span>
+                <span class="badge orange">🔄 {{ $u['row_total']['updated'] ?? 0 }} DO diupdate</span>
+                <span class="badge blue">➕ {{ $u['row_total']['created'] ?? 0 }} DO baru</span>
+                <span class="badge gray">🟰 {{ $u['row_total']['unchanged'] ?? 0 }} tidak berubah</span>
+                <span class="badge gray">⏭ {{ $u['row_total']['skipped'] ?? 0 }} baris dilewati</span>
+                @if(($u['row_total']['failed'] ?? 0) > 0)
+                <span class="badge red">❌ {{ $u['row_total']['failed'] }} baris error</span>
+                @endif
+            </div>
+
+            <div style="font-size:13px;color:#64748b;line-height:1.7;background:#f8fafc;border-radius:10px;padding:10px 14px;">
+                <b>Rumus yang dipakai:</b><br>
+                • Kirim kontribusi DO = biaya 1 mobil × total kubik DO ÷ total kubik shipment (kalau total kubik 0, dibagi rata)<br>
+                • Biaya kirim tujuan = jumlah kirim kontribusi DO di tujuan itu<br>
+                • CR = biaya kirim tujuan ÷ jumlah nilai muatan tujuan × 100<br>
+                • Hasil kubik = total kubik tujuan ÷ kubikasi × 100, hasil tonase = total tonase tujuan ÷ tonase × 100<br>
+                • Optimal = total kubik shipment ≥ 85% kubikasi, atau total tonase ≥ 85% tonase
+            </div>
+
+            {{-- LANGKAH YANG ERROR --}}
+            @if(!empty($u['step_errors']))
+            <div style="margin-top:14px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px 16px;color:#991b1b;">
+                <b>❌ Ada langkah perhitungan yang gagal (hasilnya mungkin belum lengkap):</b>
+                @foreach($u['step_errors'] as $se)
+                <div>• {{ $se }}</div>
+                @endforeach
+            </div>
+            @endif
+
+                    {{-- PER SHIPMENT: dipisah box GAGAL / PERINGATAN / BERHASIL --}}
+            @php
+                $f  = fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
+                $rp = fn($v) => 'Rp ' . number_format((float) $v, 0, ',', '.');
+                $grp = collect($u['shipments'] ?? [])->groupBy('status');
+                $boxes = [
+                    ['gagal',      '❌ Shipment GAGAL (ada bagian yang tidak terhitung)', '#dc2626', '#fef2f2', '#fecaca'],
+                    ['peringatan', '⚠️ Shipment BERHASIL dengan PERINGATAN',               '#d97706', '#fffbeb', '#fde68a'],
+                    ['berhasil',   '✅ Shipment BERHASIL',                                  '#16a34a', '#f0fdf4', '#bbf7d0'],
+                ];
+            @endphp
+
+            @foreach($boxes as [$key, $title, $color, $bg, $bd])
+            @php $list = $grp[$key] ?? collect(); @endphp
+            @if($list->count())
+            <div style="margin-top:16px;background:{{ $bg }};border:2px solid {{ $bd }};border-left:8px solid {{ $color }};border-radius:14px;padding:14px 16px;">
+                <div style="font-size:17px;font-weight:700;color:{{ $color }};margin-bottom:10px;">{{ $title }} ({{ $list->count() }})</div>
+
+                <div style="max-height:700px;overflow:auto;">
+                @foreach($list as $s)
+                @php
+                    $k  = $s['kontribusi'] ?? [];
+                    $rc = $s['rincian'] ?? [];
+                    $rg = $s['ringkas'] ?? null;
+                    $pr = $s['perubahan'] ?? [];
+                @endphp
+
+                <details {{ $key === 'gagal' ? 'open' : '' }}
+                    style="background:#fff;border:1px solid #e2e8f0;border-left:6px solid {{ $color }};border-radius:10px;margin-bottom:10px;padding:10px 14px;">
+                    <summary style="cursor:pointer;font-weight:700;font-size:15px;">
+                        📦 {{ $s['no_shipment'] }}
+                        <span style="font-weight:500;color:#64748b;font-size:13px;">
+                            — {{ count($s['hasil'] ?? []) }} tujuan
+                            @if(($k['ok'] ?? null) === true) · biaya 1 mobil {{ $rp($k['pool'] ?? 0) }} @endif
+                        </span>
+                    </summary>
+
+                    {{-- STATUS LANGKAH --}}
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:10px 0;font-size:13px;">
+                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                            <b>{{ $ico($k['ok'] ?? null) }} Kirim Kontribusi</b>
+                            <div style="color:{{ ($k['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">
+                                @if(($k['ok'] ?? null) === true)
+                                    {{ $rp($k['pool'] ?? 0) }} ({{ $k['sumber'] ?? '' }}, {{ $k['jml_do'] ?? '' }} DO, {{ $k['metode'] ?? '' }})
+                                @endif
+                                {{ $k['alasan'] ?? '' }}
+                            </div>
+                        </div>
+                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                            <b>{{ $ico($s['kapasitas']['ok'] ?? null) }} Kapasitas (Tarif)</b>
+                            <div style="color:{{ ($s['kapasitas']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['kapasitas']['alasan'] ?? '' }}</div>
+                        </div>
+                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                            <b>{{ $ico($s['pgi']['ok'] ?? null) }} Act PGI</b> {{ $s['pgi']['tanggal'] ?? '' }}
+                            <div style="color:{{ ($s['pgi']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['pgi']['alasan'] ?? '' }}</div>
+                        </div>
+                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                            <b>{{ $ico($s['tanggal']['ok'] ?? null) }} Tanggal/Periode</b>
+                            <div style="color:{{ ($s['tanggal']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['tanggal']['alasan'] ?? '' }}</div>
+                        </div>
+                    </div>
+
+                    {{-- ① KIRIM KONTRIBUSI PER DO --}}
+                    @if(($k['ok'] ?? null) === true && !empty($rc['detail']))
+                    <div style="font-weight:700;color:#2563eb;margin-top:6px;">① Kirim Kontribusi per DO</div>
+                    <div style="font-size:12.5px;color:#64748b;margin-bottom:4px;">
+                        Rumus: biaya 1 mobil × total kubik DO ÷ total kubik shipment
+                        ({{ $rp($k['pool']) }} ÷ {{ $f($rc['total_kubik'], 4) }})
+                    </div>
+                    <div style="overflow:auto;max-height:280px;">
+                        <table style="font-size:13px;">
+                            <thead><tr>
+                                <th>Tujuan</th><th>No DO</th><th>Total Kubik DO</th><th>Porsi</th><th>Hitungan</th><th>Kirim Kontribusi</th>
+                            </tr></thead>
+                            <tbody>
+                            @foreach($rc['detail'] as $d)
+                                <tr>
+                                    <td>{{ $d['tujuan'] ?: '-' }}</td>
+                                    <td>{{ $d['no_do'] }}</td>
+                                    <td>{{ $f($d['kubik'], 4) }}</td>
+                                    <td>{{ $f($d['share'] * 100, 2) }}%</td>
+                                    <td style="white-space:normal;">
+                                        @if(($rc['total_kubik'] ?? 0) > 0)
+                                            {{ $rp($k['pool']) }} × {{ $f($d['kubik'], 4) }} ÷ {{ $f($rc['total_kubik'], 4) }}
+                                        @else
+                                            {{ $rp($k['pool']) }} ÷ {{ $rc['jml_do'] }} DO (dibagi rata)
+                                        @endif
+                                    </td>
+                                    <td><b>{{ $rp($d['kontribusi']) }}</b></td>
+                                </tr>
+                            @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    @if(($rc['detail_total'] ?? 0) > count($rc['detail']))
+                    <div style="font-size:12px;color:#64748b;">Menampilkan {{ count($rc['detail']) }} dari {{ $rc['detail_total'] }} DO.</div>
+                    @endif
+                    <div style="font-size:12px;color:#64748b;margin-top:2px;">
+                        DO terakhir mengambil sisa pembulatan supaya total = {{ $rp($k['pool']) }}
+                        @if(!empty($k['total_db'])) (tersimpan di database: {{ $rp($k['total_db']) }}) @endif
+                    </div>
+                    @endif
+
+                    {{-- ② HITUNGAN PER TUJUAN --}}
+                    <div style="font-weight:700;color:#2563eb;margin-top:12px;">② Hitungan per Tujuan</div>
+                    @foreach($s['hasil'] ?? [] as $h)
+                    <div style="margin:8px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
+                        <b style="font-size:14.5px;">{{ $h['tujuan'] ?: '(tanpa tujuan)' }}</b> — {{ $h['jml_do'] }} DO
+
+                        <div><b>Biaya kirim</b> = Σ kirim kontribusi DO di tujuan ini
+                            = <b>{{ $rp($h['kontribusi'] > 0 ? $h['kontribusi'] : $h['biaya_kirim']) }}</b></div>
+
+                        <div><b>CR</b> = biaya kirim ÷ nilai muatan × 100
+                            = {{ $rp($h['biaya_kirim']) }} ÷ {{ $rp($h['sum_nilai']) }} × 100
+                            = <b>{{ $f($h['cr'], 4) }}%</b></div>
+
+                        <div><b>Hasil kubik</b> = total kubik ÷ kubikasi × 100
+                            @if(($h['kubikasi'] ?? 0) > 0)
+                                = {{ $f($h['sum_kubik'], 4) }} ÷ {{ $f($h['kubikasi'], 2) }} × 100
+                                = <b>{{ $f($h['hasil_kubik'] ?? 0, 2) }}%</b>
+                            @else
+                                = <span style="color:#dc2626;">kubikasi kosong, tidak terhitung</span>
+                            @endif
+                        </div>
+
+                        <div><b>Hasil tonase</b> = total tonase ÷ tonase × 100
+                            @if(($h['tonase'] ?? 0) > 0)
+                                = {{ $f($h['sum_tonase'], 4) }} ÷ {{ $f($h['tonase'], 2) }} × 100
+                                = <b>{{ $f($h['hasil_tonase'] ?? 0, 2) }}%</b>
+                            @else
+                                = <span style="color:#dc2626;">tonase kosong, tidak terhitung</span>
+                            @endif
+                        </div>
+
+                        @foreach($h['warn'] as $x)
+                        <div style="color:#b45309;">⚠️ {{ $x }}</div>
+                        @endforeach
+                    </div>
+                    @endforeach
+
+                    {{-- ③ OPTIMAL (LEVEL SHIPMENT) --}}
+                    @if($rg)
+                    <div style="font-weight:700;color:#2563eb;margin-top:12px;">③ Pengiriman Optimal (level shipment)</div>
+                    <div style="margin:6px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
+                        <div>Kubik: {{ $f($rg['sum_kubik'], 4) }} ÷ {{ $f($rg['kubikasi'], 2) }} × 100
+                            = <b>{{ $rg['pct_kubik'] !== null ? $f($rg['pct_kubik'], 2) . '%' : '-' }}</b>
+                            {{ ($rg['pct_kubik'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
+                        <div>Tonase: {{ $f($rg['sum_tonase'], 4) }} ÷ {{ $f($rg['tonase'], 2) }} × 100
+                            = <b>{{ $rg['pct_tonase'] !== null ? $f($rg['pct_tonase'], 2) . '%' : '-' }}</b>
+                            {{ ($rg['pct_tonase'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
+                        <div>Hasil:
+                            @if($rg['pct_kubik'] === null && $rg['pct_tonase'] === null)
+                                <span class="badge gray">Tidak bisa dihitung (kapasitas kosong)</span>
+                            @elseif($rg['optimal'])
+                                <span class="badge green">✅ OPTIMAL</span>
+                            @else
+                                <span class="badge orange">⚠️ TIDAK OPTIMAL</span>
+                            @endif
+                            <span style="color:#64748b;">(optimal jika kubik ≥ 85% atau tonase ≥ 85%)</span>
+                        </div>
+                    </div>
+                    @endif
+
+                    {{-- ④ PERUBAHAN LAMA → BARU --}}
+                    @if(count($pr))
+                    <details style="margin-top:10px;">
+                        <summary style="cursor:pointer;color:#d97706;font-weight:600;">🔄 {{ count($pr) }} perubahan (lama → baru)</summary>
+                        <div style="overflow:auto;max-height:320px;">
+                            <table style="font-size:13px;margin-top:6px;">
+                                <thead><tr><th>Kolom</th><th>Sebelumnya</th><th>Menjadi</th></tr></thead>
+                                <tbody>
+                                @foreach($pr as $c)
+                                    <tr>
+                                        <td><b>{{ $c['kolom'] }}</b></td>
+                                        <td style="color:#dc2626;">{{ $c['lama'] === null ? '(kosong)' : \Illuminate\Support\Str::limit($c['lama'], 40) }}</td>
+                                        <td style="color:#16a34a;font-weight:600;">{{ \Illuminate\Support\Str::limit($c['baru'], 40) }}</td>
+                                    </tr>
+                                @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                    @else
+                    <div style="color:#64748b;font-size:13px;margin-top:8px;">Tidak ada nilai yang berubah</div>
+                    @endif
+
+                    @foreach($s['warnings'] ?? [] as $w)
+                    <div style="color:#b45309;font-size:13px;">⚠️ {{ $w }}</div>
+                    @endforeach
+                </details>
+                @endforeach
+                </div>
+            </div>
+            @endif
+            @endforeach
+
+            @if(count($u['shipments'] ?? []) >= 300)
+            <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan 300 shipment (yang bermasalah ditampilkan dulu).</div>
+            @endif
+
+            {{-- BARIS ERROR --}}
+            @if(!empty($u['rows']['failed']))
+            <details open style="margin-top:14px;">
+                <summary style="font-weight:600;color:#dc2626;cursor:pointer;">❌ Baris Excel yang error ({{ $u['row_total']['failed'] }})</summary>
+                <div style="max-height:300px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris Excel</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>No DO</th>
+                                <th>Alasan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($u['rows']['failed'] as $f)
+                            <tr>
+                                <td>{{ $f['row'] }}</td>
+                                <td>{{ $f['no_shipment'] }}</td>
+                                <td>{{ $f['tujuan'] }}</td>
+                                <td>{{ $f['no_do'] ?? '-' }}</td>
+                                <td style="white-space:normal;color:#dc2626;font-weight:600;">{{ implode('; ', $f['alasan']) }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            @endif
+
+            {{-- DO DIUPDATE: LAMA -> BARU --}}
+            @if(!empty($u['rows']['updated']))
+            <details style="margin-top:14px;">
+                <summary style="font-weight:600;color:#d97706;cursor:pointer;">🔄 DO yang diupdate: nilai lama → baru ({{ $u['row_total']['updated'] }})</summary>
+                <div style="max-height:400px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>No DO</th>
+                                <th>Kolom</th>
+                                <th>Sebelumnya</th>
+                                <th>Menjadi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($u['rows']['updated'] as $ur)
+                            @foreach($ur['changes'] as $i => $c)
+                            <tr>
+                                @if($i === 0)
+                                <td rowspan="{{ count($ur['changes']) }}">{{ $ur['row'] }}</td>
+                                <td rowspan="{{ count($ur['changes']) }}">{{ $ur['no_shipment'] }}</td>
+                                <td rowspan="{{ count($ur['changes']) }}">{{ $ur['tujuan'] }}</td>
+                                <td rowspan="{{ count($ur['changes']) }}">{{ $ur['no_do'] ?? '-' }}</td>
+                                @endif
+                                <td><b>{{ $c['kolom'] }}</b></td>
+                                <td style="color:#dc2626;">{{ $c['lama'] === null ? '(kosong)' : \Illuminate\Support\Str::limit($c['lama'], 50) }}</td>
+                                <td style="color:#16a34a;font-weight:600;">{{ \Illuminate\Support\Str::limit($c['baru'], 50) }}</td>
+                            </tr>
+                            @endforeach
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            @endif
+
+            {{-- DO BARU --}}
+            @if(!empty($u['rows']['created']))
+            <details style="margin-top:14px;">
+                <summary style="font-weight:600;color:#2563eb;cursor:pointer;">➕ DO baru ({{ $u['row_total']['created'] }})</summary>
+                <div style="max-height:300px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>No DO</th>
+                                <th>Keterangan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($u['rows']['created'] as $cr)
+                            <tr>
+                                <td>{{ $cr['row'] }}</td>
+                                <td>{{ $cr['no_shipment'] }}</td>
+                                <td>{{ $cr['tujuan'] }}</td>
+                                <td>{{ $cr['no_do'] ?? '-' }}</td>
+                                <td style="white-space:normal;">{{ implode('; ', $cr['alasan']) }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            @endif
+
+            {{-- BARIS DILEWATI --}}
+            @if(!empty($u['rows']['skipped']))
+            <details style="margin-top:14px;">
+                <summary style="font-weight:600;color:#64748b;cursor:pointer;">⏭ Baris yang dilewati ({{ $u['row_total']['skipped'] }})</summary>
+                <div style="max-height:300px;overflow:auto;margin-top:6px;">
+                    <table style="font-size:14px;">
+                        <thead>
+                            <tr>
+                                <th>Baris Excel</th>
+                                <th>No Shipment</th>
+                                <th>Tujuan</th>
+                                <th>No DO</th>
+                                <th>Alasan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($u['rows']['skipped'] as $sr)
+                            <tr>
+                                <td>{{ $sr['row'] }}</td>
+                                <td>{{ $sr['no_shipment'] ?? '-' }}</td>
+                                <td>{{ $sr['tujuan'] ?? '-' }}</td>
+                                <td>{{ $sr['no_do'] ?? '-' }}</td>
+                                <td style="white-space:normal;color:#b45309;">{{ implode('; ', $sr['alasan']) }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            @endif
+
+            {{-- PERINGATAN LAIN --}}
+            @if(!empty($u['tarif_miss']))
+            <details style="margin-top:10px;color:#b45309;">
+                <summary style="cursor:pointer;">⚠️ Tarif tidak ketemu ({{ count($u['tarif_miss']) }})</summary>
+                @foreach($u['tarif_miss'] as $tm)<div>• {{ $tm }}</div>@endforeach
+            </details>
+            @endif
+            @if(!empty($u['dropped_cols']))
+            <div style="margin-top:8px;color:#b45309;">⚠️ Kolom ini tidak ada di tabel, jadi tidak tersimpan: <b>{{ implode(', ', $u['dropped_cols']) }}</b></div>
+            @endif
         </div>
+        @endif
+
+        {{-- IMPORT --}}
+        <div class="tools-grid">
+
+            <div class="tool-card">
+                <h3 class="tool-title">📤 Import Data Logistik Pasuruan</h3>
+                <form action="{{ route('pasuruan.import') }}" method="POST" enctype="multipart/form-data" id="formImport">
+                    @csrf
+                    <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+                    <button type="submit" id="btnImport" class="btn-primary-x">Import Excel</button>
+                    <label class="chk-lbl">
+                        <input type="checkbox" name="update_existing" value="1">
+                        Timpa data yang sudah ada
+                    </label>
+                </form>
+                <p class="tool-sub">
+                    Default: DO yang sudah ada di database tidak diubah. Perbedaan dengan Excel tetap ditampilkan.
+                    Centang "Timpa" hanya kalau memang mau memperbarui data lama.
+                </p>
+            </div>
+
+            <div class="tool-card">
+                <h3 class="tool-title">🔄 Update Qty / PGI / Kubik-Tonase</h3>
+                <form action="{{ route('pasuruan.updateQtyPgi') }}" method="POST" enctype="multipart/form-data" id="formUpdateQty">
+                    @csrf
+                    <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+                    <button type="submit" id="btnUpdateQty" class="btn-primary-x btn-warn-x">Update Data</button>
+                </form>
+                <p class="tool-sub">
+                    Memperbarui Total DO (qty), Act PGI Date, kubikasi / tonase, kirim kontribusi,
+                    lalu menghitung ulang biaya kirim per shipment.
+                </p>
+            </div>
+
+        </div>
+
         <a href="#" id="btnExportExcel" class="btn-export" data-mode="">
             <i class="fa-solid fa-file-excel"></i> Export Data (cepat)
         </a>
         <a href="#" id="btnExportLaporan" class="btn-export" data-mode="laporan">
             <i class="fa-solid fa-chart-column"></i> Laporan + Dashboard + Slicer
         </a>
-        <!-- ================= ARCHIVE / HAPUS SESUAI FILTER ================= -->
+
+        <!-- ARCHIVE / HAPUS SESUAI FILTER -->
         <div class="action-bar">
             <button type="button" id="btnArchiveFiltered" class="archive-btn">
                 📦 Archive Sesuai Filter
@@ -1059,6 +1656,7 @@
             </button>
             <span id="filterInfoBadge" class="filter-info-badge">Tanpa filter aktif (akan berlaku ke SEMUA data)</span>
         </div>
+
         <form id="archiveFilteredForm" action="{{ route('pasuruan.archiveFiltered') }}" method="POST" style="display:none;">
             @csrf
         </form>
@@ -1067,18 +1665,6 @@
             @method('DELETE')
         </form>
 
-        <form id="deleteFilteredForm" action="{{ route('pasuruan.deleteFiltered') }}" method="POST" style="display:none;">
-            @csrf
-            @method('DELETE')
-            <input type="hidden" name="planner" id="deletePlanner">
-            <input type="hidden" name="area" id="deleteArea">
-            <input type="hidden" name="date" id="deleteDate">
-            <input type="hidden" name="month" id="deleteMonth">
-            <input type="hidden" name="year" id="deleteYear">
-            <input type="hidden" name="search" id="deleteSearch">
-            <input type="hidden" name="dist_channel" id="deleteDist"> <!-- BARU -->
-            <input type="hidden" name="pulau" id="deletePulau">
-        </form>
         <div class="filter-box">
             <form id="filterForm" onsubmit="return false;">
 
@@ -1133,16 +1719,16 @@
                 </label>
                 <select id="filterMonth" name="month">
                     <option value="">Semua Bulan</option>
-                    @for($i=1;$i<=12;$i++)
-                        <option value="{{ $i }}">{{ $i }}</option>
-                        @endfor
+                    @for($i = 1; $i <= 12; $i++)
+                    <option value="{{ $i }}">{{ $i }}</option>
+                    @endfor
                 </select>
 
                 <select id="filterYear" name="year">
                     <option value="">Semua Tahun</option>
                     @for($i = 2023; $i <= date('Y') + 1; $i++)
-                        <option value="{{ $i }}">{{ $i }}</option>
-                        @endfor
+                    <option value="{{ $i }}">{{ $i }}</option>
+                    @endfor
                 </select>
 
                 <a href="#" id="btnResetFilter">Reset</a>
@@ -1178,12 +1764,12 @@
                         <th>Hasil Kubik</th>
                         <th>Hasil Tonase</th>
                         <th>Pengiriman Optimal</th>
-                        <th>Reason Pengiriman Optimal</th> <!-- BARU -->
+                        <th>Reason Pengiriman Optimal</th>
                         <th>Kategori Ekspedisi</th>
-                     <th>Ekspedisi</th>
-<th>Nama Driver</th>   <!-- BARU -->
-<th>No Pol</th>        <!-- BARU -->
-<th>Tanggal Dapat Unit</th>
+                        <th>Ekspedisi</th>
+                        <th>Nama Driver</th>
+                        <th>No Pol</th>
+                        <th>Tanggal Dapat Unit</th>
                         <th>Lama Waktu Pencarian</th>
                         <th>SLA Dapat Mobil</th>
                         <th>Planning Loading Pasuruan</th>
@@ -1200,10 +1786,10 @@
                         <th class="col-small">Urutan Bongkar</th>
                         <th>Actual Delivery Quantity</th>
                         <th>Selsih quantity</th>
-                       <th>Reason Selisih Quantity</th>
-<th>Biaya Kuli</th>         <!-- BARU -->
-<th>Total Biaya Kuli</th>   <!-- BARU -->
-<th>Act PGI Date</th>
+                        <th>Reason Selisih Quantity</th>
+                        <th>Biaya Kuli</th>
+                        <th>Total Biaya Kuli</th>
+                        <th>Act PGI Date</th>
                         <th>ATD</th>
                         <th>ATA</th>
                         <th>Tanggal Estimasi</th>
@@ -1223,7 +1809,6 @@
                         <th>Shipping Point</th>
                         <th>Pulau</th>
                         <th>Via Kirim</th>
-
                         <th>Kirim Kontribusi</th>
                         <th>Pengiriman Optimal Customer</th>
                         <th>Reason Optimal Customer</th>
@@ -1246,6 +1831,14 @@
                 headers: {
                     'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
                 }
+            });
+
+            // tombol import dikunci supaya tidak terkirim dua kali (import besar bisa beberapa menit)
+            $('#formImport').on('submit', function() {
+                $('#btnImport').prop('disabled', true).text('⏳ Mengimpor... jangan tutup halaman');
+            });
+            $('#formUpdateQty').on('submit', function() {
+                $('#btnUpdateQty').prop('disabled', true).text('⏳ Memproses... jangan tutup halaman');
             });
 
             const initial = @json($activeFilters);
@@ -1274,7 +1867,7 @@
             function toggleBasis() {
                 var basis = $('#filterTglBasis').val();
                 var isPeriode = basis === 'periode_shipment_pasuruan';
-                $('.basis-periode').toggle(isPeriode); // dropdown periode hanya untuk basis periode
+                $('.basis-periode').toggle(isPeriode);
                 $('#lblDari').text(isPeriode ? 'Tgl Shipment Dari' :
                     $('#filterTglBasis option:selected').text() + ' Dari');
             }
@@ -1347,15 +1940,13 @@
 
             $('#filterTglBasis').val(initial.tgl_basis || 'periode_shipment_pasuruan');
             if (!$('#filterTglBasis').val()) $('#filterTglBasis').val('periode_shipment_pasuruan');
-            $('#filterTglBasis').val(initial.tgl_basis || 'periode_shipment_pasuruan');
-            if (!$('#filterTglBasis').val()) $('#filterTglBasis').val('periode_shipment_pasuruan');
             toggleBasis();
-            $('#filterPeriode').val([].concat(initial.periode || [])[0] ||
-                '');
+            $('#filterPeriode').val([].concat(initial.periode || [])[0] || '');
             $('#filterDateFrom').val(initial.date_from || initial.date || '');
             $('#filterDateTo').val(initial.date_to || initial.date || '');
             $('#filterMonth').val(initial.month || '');
             $('#filterYear').val(initial.year || '');
+
             let table = $('#tableLogistik').DataTable({
                 processing: true,
                 serverSide: true,
@@ -1384,220 +1975,81 @@
                     }
                 },
 
-                // Urutan kolom di bawah ini HARUS SAMA PERSIS dengan urutan <th> di atas,
-                // dan HARUS SAMA PERSIS dengan urutan key yang dikembalikan controller
-                // (PasuruanController::dataLogistikAjaxPasuruan -> $data->map(...)).
-                columns: [{
-                        data: 'tanggal_naik_fmt'
-                    },
-                    {
-                        data: 'rencana_kirim_fmt'
-                    },
-                    {
-                        data: 'lead_time'
-                    },
-                    {
-                        data: 'planner'
-                    },
-                    {
-                        data: 'no_shipment'
-                    },
-                    {
-                        data: 'posisi_mobil_badge'
-                    },
-                    {
-                        data: 'dist_channel_badge'
-                    },
-                    {
-                        data: 'tujuan_html'
-                    },
-                    {
-                        data: 'area'
-                    },
-                    {
-                        data: 'kota'
-                    },
-                    {
-                        data: 'ketersediaan_badge'
-                    },
-                    {
-                        data: 'mobil'
-                    },
-                    {
-                        data: 'delivery_qty'
-                    },
-                    {
-                        data: 'nilai_muatan_fmt'
-                    },
-                    {
-                        data: 'biaya_kirim_fmt'
-                    },
-                    {
-                        data: 'cr_fmt'
-                    },
-                    {
-                        data: 'cr_shipment_fmt',
-                        orderable: false
-                    },
-                    {
-                        data: 'kubikasi_pasuruan'
-                    },
-                    {
-                        data: 'tonase_pasuruan'
-                    },
-                    {
-                        data: 'total_kubik_fmt'
-                    },
-                    {
-                        data: 'total_tonase_fmt'
-                    },
-                    {
-                        data: 'hasil_kubik_fmt'
-                    },
-                    {
-                        data: 'hasil_tonase_fmt'
-                    },
-                    {
-                        data: 'pengiriman_optimal_badge'
-                    },
-                    {
-                        data: 'reason_optimal'
-                    },
-                    {
-                        data: 'kategori_ekspedisi_badge'
-                    },
-                    {
-                        data: 'ekspedisi'
-                    },
-                    { data: 'nama_driver' },   // BARU
-{ data: 'no_pol' },        // BARU
-                    {
-                        data: 'tanggal_dpt_fmt'
-                    },
-                    {
-                        data: 'lama_pencarian'
-                    },
-                    {
-                        data: 'sla_dapat_mobil_badge'
-                    },
-                    {
-                        data: 'planning_loading_fmt'
-                    },
-                    {
-                        data: 'tiba_gudang_fmt'
-                    },
-                    {
-                        data: 'keluar_gudang_fmt'
-                    },
-                    {
-                        data: 'planning_loading_puntir_fmt'
-                    },
-                    {
-                        data: 'tiba_gudang_puntir_fmt'
-                    },
-                    {
-                        data: 'keluar_gudang_puntir_fmt'
-                    },
-                    {
-                        data: 'pic_monitoring'
-                    },
-                    {
-                        data: 'nama_kapal'
-                    },
-                    {
-                        data: 'etd'
-                    },
-                    {
-                        data: 'eta'
-                    },
-                    {
-                        data: 'alert_badge'
-                    },
-                    {
-                        data: 'urutan_bongkar'
-                    },
-                    {
-                        data: 'actual_delivery_qty'
-                    },
-                    {
-                        data: 'selisih_qty_badge'
-                    },
-                    {
-                        data: 'reason_selisih_qty'
-                    },
-                    { data: 'biaya_kuli_fmt' },         // BARU
-{ data: 'total_biaya_kuli_fmt' },   // BARU
-                    {
-                        data: 'act_pgi_fmt'
-                    },
-                    {
-                        data: 'atd_fmt'
-                    },
-                    {
-                        data: 'ata_fmt'
-                    },
-                    {
-                        data: 'estimasi_fmt'
-                    },
-                    {
-                        data: 'tiba_fmt'
-                    },
-                    {
-                        data: 'lama_perjalanan'
-                    },
-                    {
-                        data: 'sla_tiba_badge'
-                    },
-                    {
-                        data: 'bongkar_fmt'
-                    },
-                    {
-                        data: 'status_bongkar_badge'
-                    },
-                    {
-                        data: 'overstay_badge'
-                    },
-                    {
-                        data: 'sla_bongkar_badge'
-                    },
-                    {
-                        data: 'reason_tiba'
-                    },
-                    {
-                        data: 'reason_bongkar'
-                    },
-                    {
-                        data: 'status_akhir_badge'
-                    },
-                    {
-                        data: 'status_alert_badge'
-                    },
-                    {
-                        data: 'remarks'
-                    },
-                    {
-                        data: 'route'
-                    },
-                    {
-                        data: 'shipping_point'
-                    },
-                    {
-                        data: 'pulau'
-                    },
-                    {
-                        data: 'via_kirim'
-                    },
-                    // HAPUS: customer_reference, sales_document, contract_end_date_fmt, no_do
-
-                    {
-                        data: 'kirim_kontribusi_fmt'
-                    },
-                    {
-                        data: 'pengiriman_optimal_customer_badge'
-                    },
-                    {
-                        data: 'reason_optimal_customer'
-                    },
+                // Urutan kolom HARUS SAMA PERSIS dengan urutan <th> di atas
+                // dan dengan key yang dikembalikan controller (dataLogistikAjaxPasuruan).
+                columns: [
+                    { data: 'tanggal_naik_fmt' },
+                    { data: 'rencana_kirim_fmt' },
+                    { data: 'lead_time' },
+                    { data: 'planner' },
+                    { data: 'no_shipment' },
+                    { data: 'posisi_mobil_badge' },
+                    { data: 'dist_channel_badge' },
+                    { data: 'tujuan_html' },
+                    { data: 'area' },
+                    { data: 'kota' },
+                    { data: 'ketersediaan_badge' },
+                    { data: 'mobil' },
+                    { data: 'delivery_qty' },
+                    { data: 'nilai_muatan_fmt' },
+                    { data: 'biaya_kirim_fmt' },
+                    { data: 'cr_fmt' },
+                    { data: 'cr_shipment_fmt', orderable: false },
+                    { data: 'kubikasi_pasuruan' },
+                    { data: 'tonase_pasuruan' },
+                    { data: 'total_kubik_fmt' },
+                    { data: 'total_tonase_fmt' },
+                    { data: 'hasil_kubik_fmt' },
+                    { data: 'hasil_tonase_fmt' },
+                    { data: 'pengiriman_optimal_badge' },
+                    { data: 'reason_optimal' },
+                    { data: 'kategori_ekspedisi_badge' },
+                    { data: 'ekspedisi' },
+                    { data: 'nama_driver' },
+                    { data: 'no_pol' },
+                    { data: 'tanggal_dpt_fmt' },
+                    { data: 'lama_pencarian' },
+                    { data: 'sla_dapat_mobil_badge' },
+                    { data: 'planning_loading_fmt' },
+                    { data: 'tiba_gudang_fmt' },
+                    { data: 'keluar_gudang_fmt' },
+                    { data: 'planning_loading_puntir_fmt' },
+                    { data: 'tiba_gudang_puntir_fmt' },
+                    { data: 'keluar_gudang_puntir_fmt' },
+                    { data: 'pic_monitoring' },
+                    { data: 'nama_kapal' },
+                    { data: 'etd' },
+                    { data: 'eta' },
+                    { data: 'alert_badge' },
+                    { data: 'urutan_bongkar' },
+                    { data: 'actual_delivery_qty' },
+                    { data: 'selisih_qty_badge' },
+                    { data: 'reason_selisih_qty' },
+                    { data: 'biaya_kuli_fmt' },
+                    { data: 'total_biaya_kuli_fmt' },
+                    { data: 'act_pgi_fmt' },
+                    { data: 'atd_fmt' },
+                    { data: 'ata_fmt' },
+                    { data: 'estimasi_fmt' },
+                    { data: 'tiba_fmt' },
+                    { data: 'lama_perjalanan' },
+                    { data: 'sla_tiba_badge' },
+                    { data: 'bongkar_fmt' },
+                    { data: 'status_bongkar_badge' },
+                    { data: 'overstay_badge' },
+                    { data: 'sla_bongkar_badge' },
+                    { data: 'reason_tiba' },
+                    { data: 'reason_bongkar' },
+                    { data: 'status_akhir_badge' },
+                    { data: 'status_alert_badge' },
+                    { data: 'remarks' },
+                    { data: 'route' },
+                    { data: 'shipping_point' },
+                    { data: 'pulau' },
+                    { data: 'via_kirim' },
+                    { data: 'kirim_kontribusi_fmt' },
+                    { data: 'pengiriman_optimal_customer_badge' },
+                    { data: 'reason_optimal_customer' }
                 ],
 
                 language: {
@@ -1616,15 +2068,7 @@
                         previous: "Sebelumnya"
                     }
                 }
-
-
-                // CATATAN: drawCallback penghitung CR (2-pass parsing DOM) SUDAH
-                // DIHAPUS. CR sekarang dihitung di server (kolom cr_fmt) dan
-                // di-cache 5 menit lewat Cache::remember('pasuruan_shipment_agg', ...)
-                // di PasuruanController, jadi tidak perlu dihitung ulang di browser
-                // tiap kali table di-draw / ganti halaman / filter.
             });
-            // filter dari link dashboard (query string)
 
             function esc(s) {
                 return String(s ?? '-').replace(/[&<>"']/g, c => ({
@@ -1663,13 +2107,15 @@
                         '</tr>';
                 });
 
+                // 6 + 1 + 2 = 9 kolom, total jatuh tepat di bawah "Kirim Kontribusi"
                 h += '<tr style="font-weight:700;background:#f1f5f9">' +
-                    '<td colspan="7" style="text-align:right">Total Kirim Kontribusi</td>' +
+                    '<td colspan="6" style="text-align:right">Total Kirim Kontribusi</td>' +
                     '<td>Rp ' + Math.round(total).toLocaleString('id-ID') + '</td>' +
                     '<td colspan="2"></td></tr>';
 
                 return h + '</tbody></table>';
             }
+
             $('#tableLogistik tbody').on('click', '.btn-tujuan', function(e) {
                 e.preventDefault();
                 var $a = $(this),
@@ -1695,8 +2141,6 @@
                 });
             });
 
-            // ==========================================
-            // ==========================================
             // ===== HELPER FILTER AKTIF =====
             function getActiveFilters() {
                 return {
@@ -1803,6 +2247,7 @@
 
                 toggleBasis();
                 $('#filterArea .ms-search').val('').trigger('input');
+                $('#filterArea .ms-chk').prop('checked', false);
                 updateLabel($('#filterArea'));
                 initial.dist_channel = '';
                 initial.pulau = '';
@@ -1859,7 +2304,7 @@
                 }
             });
 
-        }); // <- penutup $(document).ready
+        }); // penutup $(document).ready
     </script>
 
 </body>
