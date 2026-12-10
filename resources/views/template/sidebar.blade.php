@@ -36,7 +36,7 @@ default => url('/dashboard'),
 | ACTIVE MENU HELPER
 |-------------------------------------------------
 */
-$currentRoute = request()->route()->getName() ?? '';
+$currentRoute = request()->route()?->getName() ?? '';
 @endphp
 <link rel="stylesheet" href="{{ asset('css/app-font.css') }}">
 <div class="sidebar">
@@ -472,7 +472,7 @@ $currentRoute = request()->route()->getName() ?? '';
 
 @endif
 {{-- ================= PRINCIPLE ================= --}}
-@if(in_array(auth()->user()->role, ['principle', 'developer']))
+@if(in_array($role, ['principle', 'developer']))
     <a href="{{ route('principle.dashboard') }}" class="{{ request()->routeIs('principle.dashboard') ? 'active' : '' }}">
         📊 Dashboard Principle
     </a>

@@ -274,14 +274,20 @@ private function diffSnapshot(string $ns, array $hasilRows): void
     public function getStepErrors(): array { return $this->stepErrors; }
 
     /** shipment bermasalah dulu, maksimal 300 */
-    public function getShipReport(): array
-    {
-        $order = ['gagal' => 0, 'peringatan' => 1, 'berhasil' => 2];
-        $list  = array_values($this->shipReport);
-        usort($list, fn($a, $b) => ($order[$a['status'] ?? 'berhasil'] ?? 9) <=> ($order[$b['status'] ?? 'berhasil'] ?? 9));
+  /** maksimal 100 per status (gagal / peringatan / berhasil), supaya box hijau selalu kelihatan */
+public function getShipReport(): array
+{
+    $per = ['gagal' => [], 'peringatan' => [], 'berhasil' => []];
 
-        return array_slice($list, 0, 300);
+    foreach ($this->shipReport as $rep) {
+        $st = $rep['status'] ?? 'berhasil';
+        if (isset($per[$st]) && count($per[$st]) < 100) {
+            $per[$st][] = $rep;
+        }
     }
+
+    return array_merge($per['gagal'], $per['peringatan'], $per['berhasil']);
+}
     // ================= GETTERS =================
     public function getQtyUpdated(): int
     {

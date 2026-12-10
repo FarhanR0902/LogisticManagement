@@ -1420,6 +1420,7 @@ private function kecualikanShipment($query): void
         $logistik->save();
 
       $this->propagateToGroup($logistik, $data);
+      $this->sebarkanTanggalGrup($logistik->no_shipment);
 $this->hitungEstimasiShipment($logistik->no_shipment);   // BARU
 
         // propagasi estimasi ke baris lain dalam shipment yang sama (belum tiba): 1 query, bukan save() per baris
@@ -1444,6 +1445,39 @@ $this->hitungEstimasiShipment($logistik->no_shipment);   // BARU
      * Sebarkan hasil ke semua DO dalam grup (shipment + tujuan) dengan 3 query UPDATE,
      * bukan fill()+save() per baris.
      */
+
+    /**
+ * Isi DO yang tanggal tiba-nya kosong dengan data dari DO wakil di grup yang sama
+ * (shipment + tujuan). Dipakai setelah import / hitung ulang.
+ * $noShipment null = semua shipment.
+ */
+public function sebarkanTanggalGrup(?string $noShipment = null): int
+{
+    $where = $noShipment !== null ? 'AND k.no_shipment = ?' : '';
+    $bind  = $noShipment !== null ? [$noShipment] : [];
+
+    return DB::update("
+        UPDATE logistik_pengiriman k
+        JOIN (
+            SELECT no_shipment, COALESCE(tujuan,'') AS tj, MIN(id) AS rid
+            FROM logistik_pengiriman
+            WHERE NULLIF(TRIM(tanggal_tiba),'') IS NOT NULL
+            GROUP BY no_shipment, COALESCE(tujuan,'')
+        ) r ON r.no_shipment = k.no_shipment AND r.tj = COALESCE(k.tujuan,'')
+        JOIN logistik_pengiriman s ON s.id = r.rid
+        SET k.tanggal_tiba      = s.tanggal_tiba,
+            k.waktu_tiba        = s.waktu_tiba,
+            k.tanggal_bongkar   = s.tanggal_bongkar,
+            k.waktu_bongkar     = s.waktu_bongkar,
+            k.sla_tiba          = s.sla_tiba,
+            k.sla_bongkar       = s.sla_bongkar,
+            k.overstay_days     = s.overstay_days,
+            k.lama_perjalanan   = s.lama_perjalanan,
+            k.status_akhir      = s.status_akhir,
+            k.monitoring_alert  = s.monitoring_alert
+        WHERE NULLIF(TRIM(k.tanggal_tiba),'') IS NULL {$where}
+    ", $bind);
+}
     private function propagateToGroup(LogistikPengiriman $logistik, array $data): void
     {
         $group = fn() => LogistikPengiriman::where('no_shipment', $logistik->no_shipment)
@@ -2127,6 +2161,7 @@ public function pilihPeriode()
         try {
             $q = LogistikPengiriman::query();
             $this->applyCommonFilters($q, $request);
+            $this->sebarkanTanggalGrup();
             $h = $this->recalcSla($q);
         } catch (\Throwable $e) {
             report($e);

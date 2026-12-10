@@ -226,7 +226,39 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
     private array $changeLog    = [];   // "shipment|tujuan" => detail perubahan
     private int $unchanged      = 0;
     private array $byDate       = [];   // 'Y-m-d' => [baru, diperbarui, tidak_berubah, sudah_ada]
+    // ===== LAPORAN (gaya Pasuruan) =====
+    private int   $rowNo            = 1;    // baris 1 = header
+    private array $fileDo           = [];   // no_do (lowercase) => baris Excel pertama
+    private array $fileTujuan       = [];   // "shipment|tujuan" yang ada di file
+    private array $fileTujuanNoDo   = [];   // "shipment|tujuan" yang di file tanpa no_do
+    private array $shipmentsSeen    = [];
+    private array $pendingCompare   = [];   // DO yang sudah ada di DB, dibandingkan di akhir chunk
+    private array $newRows          = [];
+    private int   $newRowsTotal     = 0;
+    private array $changes          = [];
+    private int   $changesTotal     = 0;
+    private int   $differCount      = 0;
+    private array $missingRows      = [];
+    private int   $missingTotal     = 0;
+    private array $rowWarnings      = [];
+    private int   $rowWarningsTotal = 0;
+    private array $skippedRows      = [];
+    private array $unmatchedTujuan  = [];
+    private array $noLeadTime       = [];
 
+    public function getNewRows(): array { return $this->newRows; }
+    public function getNewRowsTotal(): int { return $this->newRowsTotal; }
+    public function getChanges(): array { return $this->changes; }
+    public function getChangesTotal(): int { return $this->changesTotal; }
+    public function getDifferCount(): int { return $this->differCount; }
+    public function getMissingRows(): array { return $this->missingRows; }
+    public function getMissingTotal(): int { return $this->missingTotal; }
+    public function getRowWarnings(): array { return $this->rowWarnings; }
+    public function getRowWarningsTotal(): int { return $this->rowWarningsTotal; }
+    public function getSkippedRows(): array { return $this->skippedRows; }
+    public function getUnmatchedTujuan(): array { return array_values($this->unmatchedTujuan); }
+    public function getNoLeadTime(): array { return array_values($this->noLeadTime); }
+    public function getShipmentsCount(): int { return count($this->shipmentsSeen); }
     // no_shipment => [no_shipment, biaya 1 mobil]  (diambil dari baris PERTAMA yang terisi)
     private array $groupBiaya    = [];
     // no_shipment => true kalau angka biaya di Excel beda-beda dalam 1 shipment
@@ -323,13 +355,15 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         return $this->unchanged;
     }
 
-    public function getByDate(): array
+      public function getByDate(): array
     {
-        ksort($this->byDate);
+        $src = $this->byDate;
+        krsort($src);
 
         $out = [];
-        foreach ($this->byDate as $tgl => $c) {
-            $out[] = ['tanggal' => $tgl] + $c;
+        foreach ($src as $tgl => $c) {
+            $label = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl) ? date('d-m-Y', strtotime($tgl)) : $tgl;
+            $out[] = ['tanggal' => $label] + $c;
         }
         return $out;
     }
@@ -337,12 +371,9 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
     private function countDate(string $type, ?string $tgl): void
     {
         $tgl = $tgl ?: '(tanpa tanggal)';
-
-        $this->byDate[$tgl] ??= ['baru' => 0, 'diperbarui' => 0, 'tidak_berubah' => 0, 'sudah_ada' => 0];
+        $this->byDate[$tgl] ??= ['baru' => 0, 'diperbarui' => 0, 'berbeda' => 0, 'tidak_berubah' => 0, 'sudah_ada' => 0];
         $this->byDate[$tgl][$type]++;
-    }
-
-    /** baca file per 1000 baris supaya memori aman untuk 10.000+ baris */
+    }    /** baca file per 1000 baris supaya memori aman untuk 10.000+ baris */
     public function chunkSize(): int
     {
         return 1000;
@@ -457,6 +488,202 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
                 ->groupBy(fn($row) => $this->normalize($row->route));
         }
     }
+        private function fmtTgl(?string $tgl): string
+    {
+        return $tgl ? date('d-m-Y', strtotime($tgl)) : '-';
+    }
+
+    private function noteNew(string $sh, string $tj, ?string $doc, ?string $tgl): void
+    {
+        $this->newRowsTotal++;
+        if (count($this->newRows) >= 300) return;
+        $this->newRows[] = [
+            'tanggal_shipment' => $this->fmtTgl($tgl),
+            'tgl_sort'         => $tgl ?: '',
+            'no_shipment'      => $sh,
+            'tujuan'           => $tj,
+            'sales_document'   => $doc,
+        ];
+    }
+
+    /** $alasan = [['kolom','lama','baru'], ...] */
+    private function noteChange(string $sh, string $tj, ?string $doc, ?string $tgl, array $alasan, bool $saved): void
+    {
+        $this->changesTotal++;
+        if (count($this->changes) >= 300) return;
+        $this->changes[] = [
+            'tanggal_shipment' => $this->fmtTgl($tgl),
+            'no_shipment'      => $sh,
+            'tujuan'           => $tj,
+            'sales_document'   => $doc,
+            'saved'            => $saved,
+            'alasan'           => $alasan,
+        ];
+    }
+
+    private function noteWarn(string $sh, ?string $tj, ?string $doc, array $masalah): void
+    {
+        if (!$masalah) return;
+        $this->rowWarningsTotal++;
+        if (count($this->rowWarnings) >= 300) return;
+        $this->rowWarnings[] = [
+            'row' => $this->rowNo, 'no_shipment' => $sh, 'tujuan' => $tj,
+            'sales_document' => $doc, 'masalah' => $masalah,
+        ];
+    }
+
+    private function noteSkip(array $row, string $alasan): void
+    {
+        if (count($this->skippedRows) >= 100) return;
+        $this->skippedRows[] = [
+            'row'             => $this->rowNo,
+            'no_shipment_raw' => $this->cleanText($row['no_shipment'] ?? null)
+                ?? (array_key_exists('no_shipment', $row) ? '(kosong)' : '(kolom tidak ada)'),
+            'tujuan'          => $this->cleanText($row['tujuan'] ?? null),
+            'sales_document'  => $this->cleanText($row['sales_document'] ?? null),
+            'alasan'          => $alasan,
+        ];
+    }
+
+    private function friendlyError(string $msg): string
+    {
+        if (preg_match("/Out of range value for column '([^']+)'/", $msg, $m)) return "Angka terlalu besar untuk kolom {$m[1]}";
+        if (preg_match("/Data too long for column '([^']+)'/", $msg, $m)) return "Teks terlalu panjang untuk kolom {$m[1]}";
+        if (preg_match("/Incorrect (?:datetime|date) value: '([^']*)' for column '([^']+)'/", $msg, $m)) return "Tanggal tidak valid '{$m[1]}' di kolom {$m[2]}";
+        if (preg_match("/Incorrect (?:decimal|integer|double) value: '([^']*)' for column '([^']+)'/", $msg, $m)) return "Angka tidak valid '{$m[1]}' di kolom {$m[2]}";
+        if (preg_match("/Column '([^']+)' cannot be null/", $msg, $m)) return "Kolom {$m[1]} wajib diisi";
+        if (preg_match("/Duplicate entry '([^']*)'/", $msg, $m)) return "Data duplikat ({$m[1]})";
+        if (preg_match("/Unknown column '([^']+)'/", $msg, $m)) return "Kolom {$m[1]} tidak ada di tabel database";
+        if (stripos($msg, 'Deadlock') !== false || stripos($msg, 'Lock wait') !== false) return 'Database sedang dipakai proses lain, coba import ulang';
+        return 'Error: ' . mb_substr($msg, 0, 160);
+    }
+
+    /** cek 1 baris: kenapa datanya bisa kosong / janggal di web. $a = hasil buildAttributes */
+    private function checkRow(array $row, array $a, string $sh, string $tj, ?string $noDo): void
+    {
+        $w   = [];
+        $isi = fn($v) => !$this->blank($v) && $this->cleanText($v) !== null;   // '(blank)', '-', #N/A = kosong
+
+        foreach (['tanggal_shipment', 'contract_end_date', 'rencana_kirim', 'tanggal_naik_logistik', 'tanggal_dpt_unit', 'act_pgi_date'] as $col) {
+            $raw = $row[$col] ?? null;
+            if ($isi($raw) && ($a[$col] ?? null) === null) {
+                $w[] = "{$col}: isi '" . $this->cleanText($raw) . "' tidak terbaca sebagai tanggal (dikosongkan)";
+            }
+        }
+
+        // hanya dicek kalau kolomnya memang ada di file
+        if (array_key_exists('periode_shipment', $row) && ($a['periode_shipment'] ?? null) === null) {
+            $w[] = $isi($row['periode_shipment'])
+                ? "periode_shipment: isi '" . $this->cleanText($row['periode_shipment']) . "' tidak terbaca (format MM-YYYY)"
+                : 'periode_shipment kosong → tidak muncul di filter periode';
+        }
+        if (array_key_exists('tanggal_shipment', $row) && !$isi($row['tanggal_shipment'])) {
+            $w[] = 'tanggal_shipment kosong → tidak muncul di filter tanggal shipment';
+        }
+
+        foreach (['route' => 'Route', 'mobil' => 'Mobil', 'ekpedisi' => 'Ekspedisi'] as $col => $label) {
+            if (($a[$col] ?? null) === null) $w[] = "{$label} kosong (juga tidak ada di baris atasnya)";
+        }
+        if (($a['area'] ?? null) === null)    $w[] = 'Area kosong (tidak ada di Excel maupun master tujuan)';
+        if (($a['planner'] ?? null) === null) $w[] = 'Planner kosong (code_planner tidak cocok / master kosong)';
+
+        if ((float) ($a['nilai_muatan'] ?? 0) <= 0) $w[] = 'Nilai muatan kosong/0 → CR tidak terhitung';
+        if ((float) ($a['total_kubik'] ?? 0) <= 0)  $w[] = 'Total kubik kosong/0 → biaya dibagi rata antar DO, hasil kubik tidak terhitung';
+
+        if (($a['kubikasi'] ?? null) === null && ($a['tonase'] ?? null) === null) {
+            $w[] = "Tarif tidak ketemu untuk route '" . ($a['route'] ?? '-') . "' + ekspedisi '" . ($a['ekpedisi'] ?? '-')
+                . "' + mobil '" . ($a['mobil'] ?? '-') . "' → kubikasi/tonase kosong, hasil & status optimal tidak terhitung";
+        }
+
+        if (!isset(self::$customerMap[$this->normTujuan($tj)])) {
+            $w[] = "Tujuan '{$tj}' tidak ada di master tujuan (HO Meruya)";
+        }
+        if ($noDo === null) {
+            $w[] = 'No DO kosong → dicocokkan lewat No Shipment + Tujuan';
+        }
+
+        $this->noteWarn($sh, $tj, $a['sales_document'] ?? $noDo, $w);
+    }
+
+    /** DO yang sudah ada di DB (mode default): bandingkan dengan Excel, tidak disimpan */
+    private function compareExisting(): void
+    {
+        if (!$this->pendingCompare) return;
+
+        $cols = array_values(array_unique(array_merge(
+            ['no_do'],
+            array_intersect(self::ALWAYS_OVERWRITE, array_keys($this->dbColumns))
+        )));
+
+        foreach (array_chunk($this->pendingCompare, 500, true) as $chunk) {
+            $db = DB::table(self::TABLE)
+                ->select($cols)
+                ->whereIn('no_do', array_column($chunk, 'no_do'))
+                ->get()
+                ->keyBy(fn($r) => mb_strtolower(trim((string) $r->no_do)));
+
+            foreach ($chunk as $doKey => $p) {
+                $cur    = $db[$doKey] ?? null;
+                $alasan = [];
+
+                if ($cur) {
+                    foreach ($p['attrs'] as $col => $v) {
+                        if ($v === null || !in_array($col, $cols, true)) continue;
+                        $old = $cur->{$col} ?? null;
+                        if (!$this->sameValue($old, $v, $col)) {
+                            $alasan[] = [
+                                'kolom' => $col,
+                                'lama'  => ($old === null || trim((string) $old) === '') ? null : trim((string) $old),
+                                'baru'  => (string) $v,
+                            ];
+                        }
+                    }
+                }
+
+                if ($alasan) {
+                    $this->differCount++;
+                    $this->countDate('berbeda', $p['tgl']);
+                    $this->noteChange($p['sh'], $p['tj'], $p['doc'], $p['tgl'], $alasan, false);
+                } else {
+                    $this->countDate('sudah_ada', $p['tgl']);
+                }
+            }
+        }
+
+        $this->pendingCompare = [];
+    }
+
+    /** DO yang ada di DB (untuk shipment yang ada di file) tapi tidak ada di Excel */
+    private function findMissing(): void
+    {
+        $ships = array_map('strval', array_keys($this->shipmentsSeen));
+
+        foreach (array_chunk($ships, 500) as $chunk) {
+            $rows = DB::table(self::TABLE)
+                ->whereIn('no_shipment', $chunk)
+                ->select('no_shipment', 'tujuan', 'no_do', 'sales_document', 'tanggal_shipment')
+                ->get();
+
+            foreach ($rows as $r) {
+                $key = $this->legacyKey($r->no_shipment, $r->tujuan);
+                $do  = mb_strtolower(trim((string) $r->no_do));
+
+                $ada = isset($this->fileTujuanNoDo[$key])
+                    || ($do !== '' ? isset($this->fileDo[$do]) : isset($this->fileTujuan[$key]));
+                if ($ada) continue;
+
+                $this->missingTotal++;
+                if (count($this->missingRows) < 300) {
+                    $this->missingRows[] = [
+                        'tanggal_shipment' => $this->fmtTgl($r->tanggal_shipment ? substr((string) $r->tanggal_shipment, 0, 10) : null),
+                        'no_shipment'      => $r->no_shipment,
+                        'tujuan'           => $r->tujuan,
+                        'sales_document'   => $r->sales_document ?: $r->no_do,
+                    ];
+                }
+            }
+        }
+    }
 
     private function padForInsert(array $attrs): array
     {
@@ -558,9 +785,9 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
     public function collection(Collection $rows)
     {
         foreach ($rows as $rowCollection) {
+            $this->rowNo++;
             $row = $rowCollection->toArray();
 
-            // samakan nama header Excel dengan nama kolom DB
             foreach (self::HEADER_ALIASES as $from => $to) {
                 if (array_key_exists($from, $row) && !array_key_exists($to, $row)) {
                     $row[$to] = $row[$from];
@@ -571,16 +798,14 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
                 $this->buildMap(array_keys($row));
             }
 
-            // baris kosong total -> tidak masuk
             if ($this->isEmptyRow($row)) {
-                $this->skipped++;
+                $this->skipped++;          // baris kosong total: dihitung, tidak dirinci
                 continue;
             }
 
             $noShipment = $this->cleanText($row['no_shipment'] ?? null);
             $tujuan     = $this->cleanText($row['tujuan'] ?? null);
 
-            // sel merge: no_shipment kosong tapi tujuan ada -> ikut baris di atas
             if ($noShipment === null && $tujuan !== null) {
                 $noShipment = $this->lastNoShipmentRaw;
             }
@@ -588,73 +813,99 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
                 $this->lastNoShipmentRaw = $noShipment;
             }
 
-            // no_shipment atau tujuan kosong -> tidak masuk
             if ($noShipment === null || $tujuan === null) {
                 $this->skipped++;
+                $this->noteSkip($row, $noShipment === null
+                    ? 'No Shipment kosong / tidak terbaca (cek header kolom no_shipment)'
+                    : 'Tujuan kosong');
                 continue;
             }
+
+            $this->shipmentsSeen[$noShipment] = true;
+            $tKey = $this->legacyKey($noShipment, $tujuan);
+            $this->fileTujuan[$tKey] = true;
 
             $noDo  = $this->cleanText($row['no_do'] ?? null);
             $doKey = $noDo !== null ? mb_strtolower(trim($noDo)) : null;
 
-            // SUDAH ADA di DB (atau sudah muncul di file ini) -> lewati total
-            if ($this->skipExisting && $doKey !== null && isset($this->doSet[$doKey])) {
+            if ($doKey === null) {
+                $this->fileTujuanNoDo[$tKey] = true;
+            }
+
+            // DUPLIKAT di dalam file yang sama
+            if ($doKey !== null && isset($this->fileDo[$doKey])) {
                 $this->skippedExisting++;
                 $this->countDate('sudah_ada', $this->convertDateUs($row['tanggal_shipment'] ?? null));
                 $this->rememberForwardFill($row, $noShipment);
+                $this->noteWarn($noShipment, $tujuan, $noDo, [
+                    "DUPLIKAT di file: No DO {$noDo} sama dengan baris Excel {$this->fileDo[$doKey]} (tidak dimasukkan dua kali)",
+                ]);
                 continue;
             }
-
-            $this->allNoShipmentInFile[] = $noShipment;
+            if ($doKey !== null) {
+                $this->fileDo[$doKey] = $this->rowNo;
+            }
 
             try {
                 $t = microtime(true);
                 $attrs = $this->buildAttributes($row, $noShipment, $tujuan);
                 $this->tBuild += microtime(true) - $t;
 
-                $legacy = $this->skipExisting
-                    && isset($this->legacySet[$this->legacyKey($noShipment, $tujuan)]);
+                $this->checkRow($row, $attrs, $noShipment, $tujuan, $noDo);
+
+                // SUDAH ADA di DB (mode default): tidak disimpan, tapi dibandingkan
+                if ($this->skipExisting && $doKey !== null && isset($this->doSet[$doKey])) {
+                    $this->skippedExisting++;
+                    $this->pendingCompare[$doKey] = [
+                        'no_do' => $noDo,
+                        'sh'    => $noShipment,
+                        'tj'    => $tujuan,
+                        'doc'   => $attrs['sales_document'] ?? $noDo,
+                        'tgl'   => $attrs['tanggal_shipment'] ?? null,
+                        'attrs' => $this->filterToColumns($attrs),
+                    ];
+                    continue;
+                }
+
+                $this->allNoShipmentInFile[] = $noShipment;
+
+                $legacy = $this->skipExisting && isset($this->legacySet[$tKey]);
 
                 $t = microtime(true);
                 if (!$this->skipExisting || $legacy) {
-                    // mode update, atau baris lama yang no_do-nya masih kosong -> jalur lama
                     $this->flushInsert();
                     unset($this->shipCache[$noShipment]);
                     $this->save($noShipment, $tujuan, $noDo, $attrs);
                 } else {
-                    $this->logChange($noShipment, $tujuan, 'do_baru', $noDo, [], $attrs['sales_document'] ?? null);
+                    $this->queueInsert($noShipment, $tujuan, $noDo, $attrs);   // <-- yang sebelumnya hilang
                 }
                 $this->tDb += microtime(true) - $t;
 
                 $this->touched[$noShipment] = true;
-
-                if ($doKey !== null) {
-                    $this->doSet[$doKey] = true;   // cegah duplikat di dalam file yang sama
-                }
             } catch (\Throwable $e) {
                 $this->failed++;
                 $this->failedList[] = [
-                    'no_shipment' => $noShipment,
-                    'tujuan'      => $tujuan,
-                    'error'       => $e->getMessage(),
-                    'line'        => $e->getLine(),
+                    'row'            => $this->rowNo,
+                    'no_shipment'    => $noShipment,
+                    'tujuan'         => $tujuan,
+                    'sales_document' => $this->cleanText($row['sales_document'] ?? null) ?? $noDo,
+                    'alasan'         => $this->friendlyError($e->getMessage()),
+                    'error'          => $e->getMessage(),
                 ];
-
                 logger()->error('LOGISTIK IMPORT GAGAL PER BARIS', [
-                    'no_shipment' => $noShipment,
-                    'tujuan'      => $tujuan,
-                    'error'       => $e->getMessage(),
-                    'file'        => $e->getFile(),
-                    'line'        => $e->getLine(),
+                    'row' => $this->rowNo, 'no_shipment' => $noShipment, 'tujuan' => $tujuan,
+                    'error' => $e->getMessage(), 'line' => $e->getLine(),
                 ]);
             }
         }
 
-        // tulis sisa antrian insert di akhir tiap chunk
         $t = microtime(true);
         $this->flushInsert();
+        $this->compareExisting();
         $this->tDb += microtime(true) - $t;
 
+        // ... logger()->info('CHUNK' ...) dan log-log lain tetap seperti sebelumnya
+    
         logger()->info('CHUNK', [
             'build_s'          => round($this->tBuild, 1),
             'db_s'             => round($this->tDb, 1),
@@ -690,10 +941,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         if (isset($this->dbColumns['tujuan']))      $attrs['tujuan']      = $tujuan;
         if ($noDo !== null && isset($this->dbColumns['no_do'])) $attrs['no_do'] = $noDo;
 
-        if (isset($this->shipSet[mb_strtolower(trim($noShipment))])) {
-            $this->logChange($noShipment, $tujuan, 'do_baru', $noDo);
-        }
-
+              $this->noteNew($noShipment, $tujuan, $attrs['sales_document'] ?? $noDo, $attrs['tanggal_shipment'] ?? null);
         $now = now();
 
         // default hanya untuk baris BARU
@@ -910,7 +1158,16 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
             DB::table(self::TABLE)->where('id', $existingId)->update($attrs);
             $this->shipCache[$noShipment][$idx] = array_merge($existing, $attrs);
 
-            $this->logChange($noShipment, $tujuan, 'update', $noDo, $changed, $attrs['sales_document'] ?? ($existing['sales_document'] ?? null));
+                      $alasan = [];
+            foreach ($changed as $col => [$lama, $baru]) {
+                $alasan[] = [
+                    'kolom' => $col,
+                    'lama'  => ($lama === null || trim((string) $lama) === '') ? null : trim((string) $lama),
+                    'baru'  => (string) $baru,
+                ];
+            }
+            $this->noteChange($noShipment, $tujuan,
+                $attrs['sales_document'] ?? ($existing['sales_document'] ?? $noDo), $tglShip, $alasan, true);
             $this->countDate('diperbarui', $tglShip);
             $this->updated++;
             return;
@@ -938,7 +1195,7 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         $this->shipCache[$noShipment][] = array_merge($attrs, ['id' => $newId]);
         $this->inserted++;
     }
-
+ 
     /** buang nilai null (supaya data lama tidak tertimpa) dan key yang belum ada di tabel */
     private function filterToColumns(array $attrs): array
     {

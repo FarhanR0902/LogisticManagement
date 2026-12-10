@@ -1121,13 +1121,6 @@
             </details>
             @endif
 
-            @if(!empty($r['no_biaya']))
-            <div style="margin-top:8px;color:#b45309;">
-                ⚠️ Shipment tanpa kolom <b>kirim_kontribusi</b> di Excel (biaya kirim memakai data yang sudah tersimpan, kalau belum ada maka 0):
-                <b>{{ implode(', ', $r['no_biaya']) }}</b>
-            </div>
-            @endif
-
             {{-- Baris dilewati --}}
             @if(!empty($r['skipped_rows']))
             <details style="margin-top:14px;">
@@ -1259,205 +1252,228 @@
             </div>
             @endif
 
-                    {{-- PER SHIPMENT: dipisah box GAGAL / PERINGATAN / BERHASIL --}}
-            @php
-                $f  = fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
-                $rp = fn($v) => 'Rp ' . number_format((float) $v, 0, ',', '.');
-                $grp = collect($u['shipments'] ?? [])->groupBy('status');
-                $boxes = [
-                    ['gagal',      '❌ Shipment GAGAL (ada bagian yang tidak terhitung)', '#dc2626', '#fef2f2', '#fecaca'],
-                    ['peringatan', '⚠️ Shipment BERHASIL dengan PERINGATAN',               '#d97706', '#fffbeb', '#fde68a'],
-                    ['berhasil',   '✅ Shipment BERHASIL',                                  '#16a34a', '#f0fdf4', '#bbf7d0'],
-                ];
-            @endphp
+                {{-- PER SHIPMENT: 3 box lipat (GAGAL / PERINGATAN / BERHASIL), semua tertutup sampai diklik --}}
+@php
+    $f  = fn($v, $d = 2) => number_format((float) $v, $d, ',', '.');
+    $rp = fn($v) => 'Rp ' . number_format((float) $v, 0, ',', '.');
+    $grp = collect($u['shipments'] ?? [])->groupBy('status');
+    $boxes = [
+        ['gagal',      '❌ Shipment GAGAL (ada bagian yang tidak terhitung)', '#dc2626', '#fef2f2', '#fecaca'],
+        ['peringatan', '⚠️ Shipment BERHASIL dengan PERINGATAN',               '#d97706', '#fffbeb', '#fde68a'],
+        ['berhasil',   '✅ Shipment BERHASIL',                                  '#16a34a', '#f0fdf4', '#bbf7d0'],
+    ];
+    $stepNames = ['kontribusi' => 'Kirim Kontribusi', 'kapasitas' => 'Kapasitas', 'pgi' => 'Act PGI', 'tanggal' => 'Tanggal'];
+@endphp
 
-            @foreach($boxes as [$key, $title, $color, $bg, $bd])
-            @php $list = $grp[$key] ?? collect(); @endphp
-            @if($list->count())
-            <div style="margin-top:16px;background:{{ $bg }};border:2px solid {{ $bd }};border-left:8px solid {{ $color }};border-radius:14px;padding:14px 16px;">
-                <div style="font-size:17px;font-weight:700;color:{{ $color }};margin-bottom:10px;">{{ $title }} ({{ $list->count() }})</div>
+@foreach($boxes as [$key, $title, $color, $bg, $bd])
+@php
+    $list     = $grp[$key] ?? collect();
+    $totalKey = (int) ($u['ship_summary'][$key] ?? $list->count());
+@endphp
+@if($totalKey > 0)
+<details style="margin-top:16px;background:{{ $bg }};border:2px solid {{ $bd }};border-left:8px solid {{ $color }};border-radius:14px;padding:14px 16px;">
+    <summary style="font-size:17px;font-weight:700;color:{{ $color }};cursor:pointer;">
+        {{ $title }} ({{ number_format($totalKey) }})
+    </summary>
 
-                <div style="max-height:700px;overflow:auto;">
-                @foreach($list as $s)
-                @php
-                    $k  = $s['kontribusi'] ?? [];
-                    $rc = $s['rincian'] ?? [];
-                    $rg = $s['ringkas'] ?? null;
-                    $pr = $s['perubahan'] ?? [];
-                @endphp
+    <div style="max-height:700px;overflow:auto;margin-top:10px;">
+    @foreach($list as $s)
+    @php
+        $k  = $s['kontribusi'] ?? [];
+        $rc = $s['rincian'] ?? [];
+        $rg = $s['ringkas'] ?? null;
+        $pr = $s['perubahan'] ?? [];
 
-                <details {{ $key === 'gagal' ? 'open' : '' }}
-                    style="background:#fff;border:1px solid #e2e8f0;border-left:6px solid {{ $color }};border-radius:10px;margin-bottom:10px;padding:10px 14px;">
-                    <summary style="cursor:pointer;font-weight:700;font-size:15px;">
-                        📦 {{ $s['no_shipment'] }}
-                        <span style="font-weight:500;color:#64748b;font-size:13px;">
-                            — {{ count($s['hasil'] ?? []) }} tujuan
-                            @if(($k['ok'] ?? null) === true) · biaya 1 mobil {{ $rp($k['pool'] ?? 0) }} @endif
-                        </span>
-                    </summary>
+        // alasan gagal pertama, ditampilkan di baris ringkas
+        $why = null;
+        if ($key === 'gagal') {
+            foreach ($stepNames as $p => $nm) {
+                if (($s[$p]['ok'] ?? null) === false) {
+                    $why = $nm . ': ' . ($s[$p]['alasan'] ?? '');
+                    break;
+                }
+            }
+        }
+    @endphp
 
-                    {{-- STATUS LANGKAH --}}
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:10px 0;font-size:13px;">
-                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
-                            <b>{{ $ico($k['ok'] ?? null) }} Kirim Kontribusi</b>
-                            <div style="color:{{ ($k['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">
-                                @if(($k['ok'] ?? null) === true)
-                                    {{ $rp($k['pool'] ?? 0) }} ({{ $k['sumber'] ?? '' }}, {{ $k['jml_do'] ?? '' }} DO, {{ $k['metode'] ?? '' }})
-                                @endif
-                                {{ $k['alasan'] ?? '' }}
-                            </div>
-                        </div>
-                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
-                            <b>{{ $ico($s['kapasitas']['ok'] ?? null) }} Kapasitas (Tarif)</b>
-                            <div style="color:{{ ($s['kapasitas']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['kapasitas']['alasan'] ?? '' }}</div>
-                        </div>
-                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
-                            <b>{{ $ico($s['pgi']['ok'] ?? null) }} Act PGI</b> {{ $s['pgi']['tanggal'] ?? '' }}
-                            <div style="color:{{ ($s['pgi']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['pgi']['alasan'] ?? '' }}</div>
-                        </div>
-                        <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
-                            <b>{{ $ico($s['tanggal']['ok'] ?? null) }} Tanggal/Periode</b>
-                            <div style="color:{{ ($s['tanggal']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['tanggal']['alasan'] ?? '' }}</div>
-                        </div>
-                    </div>
+    <details style="background:#fff;border:1px solid #e2e8f0;border-left:6px solid {{ $color }};border-radius:10px;margin-bottom:10px;padding:10px 14px;">
+        <summary style="cursor:pointer;font-weight:700;font-size:15px;">
+            📦 {{ $s['no_shipment'] }}
+            <span style="font-weight:500;color:#64748b;font-size:13px;">
+                — {{ count($s['hasil'] ?? []) }} tujuan
+                @if(($k['ok'] ?? null) === true) · biaya 1 mobil {{ $rp($k['pool'] ?? 0) }} @endif
+            </span>
+            @if($why)
+            <span style="font-weight:500;color:#dc2626;font-size:13px;"> · {{ \Illuminate\Support\Str::limit($why, 90) }}</span>
+            @endif
+        </summary>
 
-                    {{-- ① KIRIM KONTRIBUSI PER DO --}}
-                    @if(($k['ok'] ?? null) === true && !empty($rc['detail']))
-                    <div style="font-weight:700;color:#2563eb;margin-top:6px;">① Kirim Kontribusi per DO</div>
-                    <div style="font-size:12.5px;color:#64748b;margin-bottom:4px;">
-                        Rumus: biaya 1 mobil × total kubik DO ÷ total kubik shipment
-                        ({{ $rp($k['pool']) }} ÷ {{ $f($rc['total_kubik'], 4) }})
-                    </div>
-                    <div style="overflow:auto;max-height:280px;">
-                        <table style="font-size:13px;">
-                            <thead><tr>
-                                <th>Tujuan</th><th>No DO</th><th>Total Kubik DO</th><th>Porsi</th><th>Hitungan</th><th>Kirim Kontribusi</th>
-                            </tr></thead>
-                            <tbody>
-                            @foreach($rc['detail'] as $d)
-                                <tr>
-                                    <td>{{ $d['tujuan'] ?: '-' }}</td>
-                                    <td>{{ $d['no_do'] }}</td>
-                                    <td>{{ $f($d['kubik'], 4) }}</td>
-                                    <td>{{ $f($d['share'] * 100, 2) }}%</td>
-                                    <td style="white-space:normal;">
-                                        @if(($rc['total_kubik'] ?? 0) > 0)
-                                            {{ $rp($k['pool']) }} × {{ $f($d['kubik'], 4) }} ÷ {{ $f($rc['total_kubik'], 4) }}
-                                        @else
-                                            {{ $rp($k['pool']) }} ÷ {{ $rc['jml_do'] }} DO (dibagi rata)
-                                        @endif
-                                    </td>
-                                    <td><b>{{ $rp($d['kontribusi']) }}</b></td>
-                                </tr>
-                            @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                    @if(($rc['detail_total'] ?? 0) > count($rc['detail']))
-                    <div style="font-size:12px;color:#64748b;">Menampilkan {{ count($rc['detail']) }} dari {{ $rc['detail_total'] }} DO.</div>
+        {{-- STATUS LANGKAH --}}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:10px 0;font-size:13px;">
+            <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                <b>{{ $ico($k['ok'] ?? null) }} Kirim Kontribusi</b>
+                <div style="color:{{ ($k['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">
+                    @if(($k['ok'] ?? null) === true)
+                        {{ $rp($k['pool'] ?? 0) }} ({{ $k['sumber'] ?? '' }}, {{ $k['jml_do'] ?? '' }} DO, {{ $k['metode'] ?? '' }})
                     @endif
-                    <div style="font-size:12px;color:#64748b;margin-top:2px;">
-                        DO terakhir mengambil sisa pembulatan supaya total = {{ $rp($k['pool']) }}
-                        @if(!empty($k['total_db'])) (tersimpan di database: {{ $rp($k['total_db']) }}) @endif
-                    </div>
-                    @endif
-
-                    {{-- ② HITUNGAN PER TUJUAN --}}
-                    <div style="font-weight:700;color:#2563eb;margin-top:12px;">② Hitungan per Tujuan</div>
-                    @foreach($s['hasil'] ?? [] as $h)
-                    <div style="margin:8px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
-                        <b style="font-size:14.5px;">{{ $h['tujuan'] ?: '(tanpa tujuan)' }}</b> — {{ $h['jml_do'] }} DO
-
-                        <div><b>Biaya kirim</b> = Σ kirim kontribusi DO di tujuan ini
-                            = <b>{{ $rp($h['kontribusi'] > 0 ? $h['kontribusi'] : $h['biaya_kirim']) }}</b></div>
-
-                        <div><b>CR</b> = biaya kirim ÷ nilai muatan × 100
-                            = {{ $rp($h['biaya_kirim']) }} ÷ {{ $rp($h['sum_nilai']) }} × 100
-                            = <b>{{ $f($h['cr'], 4) }}%</b></div>
-
-                        <div><b>Hasil kubik</b> = total kubik ÷ kubikasi × 100
-                            @if(($h['kubikasi'] ?? 0) > 0)
-                                = {{ $f($h['sum_kubik'], 4) }} ÷ {{ $f($h['kubikasi'], 2) }} × 100
-                                = <b>{{ $f($h['hasil_kubik'] ?? 0, 2) }}%</b>
-                            @else
-                                = <span style="color:#dc2626;">kubikasi kosong, tidak terhitung</span>
-                            @endif
-                        </div>
-
-                        <div><b>Hasil tonase</b> = total tonase ÷ tonase × 100
-                            @if(($h['tonase'] ?? 0) > 0)
-                                = {{ $f($h['sum_tonase'], 4) }} ÷ {{ $f($h['tonase'], 2) }} × 100
-                                = <b>{{ $f($h['hasil_tonase'] ?? 0, 2) }}%</b>
-                            @else
-                                = <span style="color:#dc2626;">tonase kosong, tidak terhitung</span>
-                            @endif
-                        </div>
-
-                        @foreach($h['warn'] as $x)
-                        <div style="color:#b45309;">⚠️ {{ $x }}</div>
-                        @endforeach
-                    </div>
-                    @endforeach
-
-                    {{-- ③ OPTIMAL (LEVEL SHIPMENT) --}}
-                    @if($rg)
-                    <div style="font-weight:700;color:#2563eb;margin-top:12px;">③ Pengiriman Optimal (level shipment)</div>
-                    <div style="margin:6px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
-                        <div>Kubik: {{ $f($rg['sum_kubik'], 4) }} ÷ {{ $f($rg['kubikasi'], 2) }} × 100
-                            = <b>{{ $rg['pct_kubik'] !== null ? $f($rg['pct_kubik'], 2) . '%' : '-' }}</b>
-                            {{ ($rg['pct_kubik'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
-                        <div>Tonase: {{ $f($rg['sum_tonase'], 4) }} ÷ {{ $f($rg['tonase'], 2) }} × 100
-                            = <b>{{ $rg['pct_tonase'] !== null ? $f($rg['pct_tonase'], 2) . '%' : '-' }}</b>
-                            {{ ($rg['pct_tonase'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
-                        <div>Hasil:
-                            @if($rg['pct_kubik'] === null && $rg['pct_tonase'] === null)
-                                <span class="badge gray">Tidak bisa dihitung (kapasitas kosong)</span>
-                            @elseif($rg['optimal'])
-                                <span class="badge green">✅ OPTIMAL</span>
-                            @else
-                                <span class="badge orange">⚠️ TIDAK OPTIMAL</span>
-                            @endif
-                            <span style="color:#64748b;">(optimal jika kubik ≥ 85% atau tonase ≥ 85%)</span>
-                        </div>
-                    </div>
-                    @endif
-
-                    {{-- ④ PERUBAHAN LAMA → BARU --}}
-                    @if(count($pr))
-                    <details style="margin-top:10px;">
-                        <summary style="cursor:pointer;color:#d97706;font-weight:600;">🔄 {{ count($pr) }} perubahan (lama → baru)</summary>
-                        <div style="overflow:auto;max-height:320px;">
-                            <table style="font-size:13px;margin-top:6px;">
-                                <thead><tr><th>Kolom</th><th>Sebelumnya</th><th>Menjadi</th></tr></thead>
-                                <tbody>
-                                @foreach($pr as $c)
-                                    <tr>
-                                        <td><b>{{ $c['kolom'] }}</b></td>
-                                        <td style="color:#dc2626;">{{ $c['lama'] === null ? '(kosong)' : \Illuminate\Support\Str::limit($c['lama'], 40) }}</td>
-                                        <td style="color:#16a34a;font-weight:600;">{{ \Illuminate\Support\Str::limit($c['baru'], 40) }}</td>
-                                    </tr>
-                                @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                    @else
-                    <div style="color:#64748b;font-size:13px;margin-top:8px;">Tidak ada nilai yang berubah</div>
-                    @endif
-
-                    @foreach($s['warnings'] ?? [] as $w)
-                    <div style="color:#b45309;font-size:13px;">⚠️ {{ $w }}</div>
-                    @endforeach
-                </details>
-                @endforeach
+                    {{ $k['alasan'] ?? '' }}
                 </div>
             </div>
-            @endif
-            @endforeach
+            <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                <b>{{ $ico($s['kapasitas']['ok'] ?? null) }} Kapasitas (Tarif)</b>
+                <div style="color:{{ ($s['kapasitas']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['kapasitas']['alasan'] ?? '' }}</div>
+            </div>
+            <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                <b>{{ $ico($s['pgi']['ok'] ?? null) }} Act PGI</b> {{ $s['pgi']['tanggal'] ?? '' }}
+                <div style="color:{{ ($s['pgi']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['pgi']['alasan'] ?? '' }}</div>
+            </div>
+            <div style="background:#f8fafc;border-radius:8px;padding:8px 10px;">
+                <b>{{ $ico($s['tanggal']['ok'] ?? null) }} Tanggal/Periode</b>
+                <div style="color:{{ ($s['tanggal']['ok'] ?? null) === false ? '#dc2626' : '#64748b' }};">{{ $s['tanggal']['alasan'] ?? '' }}</div>
+            </div>
+        </div>
 
-            @if(count($u['shipments'] ?? []) >= 300)
-            <div style="font-size:13px;color:#64748b;margin-top:6px;">Menampilkan 300 shipment (yang bermasalah ditampilkan dulu).</div>
-            @endif
+        {{-- ① KIRIM KONTRIBUSI PER DO --}}
+        @if(($k['ok'] ?? null) === true && !empty($rc['detail']))
+        <div style="font-weight:700;color:#2563eb;margin-top:6px;">① Kirim Kontribusi per DO</div>
+        <div style="font-size:12.5px;color:#64748b;margin-bottom:4px;">
+            Rumus: biaya 1 mobil × total kubik DO ÷ total kubik shipment
+            ({{ $rp($k['pool']) }} ÷ {{ $f($rc['total_kubik'], 4) }})
+        </div>
+        <div style="overflow:auto;max-height:280px;">
+            <table style="font-size:13px;">
+                <thead><tr>
+                    <th>Tujuan</th><th>No DO</th><th>Total Kubik DO</th><th>Porsi</th><th>Hitungan</th><th>Kirim Kontribusi</th>
+                </tr></thead>
+                <tbody>
+                @foreach($rc['detail'] as $d)
+                    <tr>
+                        <td>{{ $d['tujuan'] ?: '-' }}</td>
+                        <td>{{ $d['no_do'] }}</td>
+                        <td>{{ $f($d['kubik'], 4) }}</td>
+                        <td>{{ $f($d['share'] * 100, 2) }}%</td>
+                        <td style="white-space:normal;">
+                            @if(($rc['total_kubik'] ?? 0) > 0)
+                                {{ $rp($k['pool']) }} × {{ $f($d['kubik'], 4) }} ÷ {{ $f($rc['total_kubik'], 4) }}
+                            @else
+                                {{ $rp($k['pool']) }} ÷ {{ $rc['jml_do'] }} DO (dibagi rata)
+                            @endif
+                        </td>
+                        <td><b>{{ $rp($d['kontribusi']) }}</b></td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        @if(($rc['detail_total'] ?? 0) > count($rc['detail']))
+        <div style="font-size:12px;color:#64748b;">Menampilkan {{ count($rc['detail']) }} dari {{ $rc['detail_total'] }} DO.</div>
+        @endif
+        <div style="font-size:12px;color:#64748b;margin-top:2px;">
+            DO terakhir mengambil sisa pembulatan supaya total = {{ $rp($k['pool']) }}
+            @if(!empty($k['total_db'])) (tersimpan di database: {{ $rp($k['total_db']) }}) @endif
+        </div>
+        @endif
+
+        {{-- ② HITUNGAN PER TUJUAN --}}
+        <div style="font-weight:700;color:#2563eb;margin-top:12px;">② Hitungan per Tujuan</div>
+        @forelse($s['hasil'] ?? [] as $h)
+        <div style="margin:8px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
+            <b style="font-size:14.5px;">{{ $h['tujuan'] ?: '(tanpa tujuan)' }}</b> — {{ $h['jml_do'] }} DO
+
+            <div><b>Biaya kirim</b> = Σ kirim kontribusi DO di tujuan ini
+                = <b>{{ $rp($h['kontribusi'] > 0 ? $h['kontribusi'] : $h['biaya_kirim']) }}</b></div>
+
+            <div><b>CR</b> = biaya kirim ÷ nilai muatan × 100
+                = {{ $rp($h['biaya_kirim']) }} ÷ {{ $rp($h['sum_nilai']) }} × 100
+                = <b>{{ $f($h['cr'], 4) }}%</b></div>
+
+            <div><b>Hasil kubik</b> = total kubik ÷ kubikasi × 100
+                @if(($h['kubikasi'] ?? 0) > 0)
+                    = {{ $f($h['sum_kubik'], 4) }} ÷ {{ $f($h['kubikasi'], 2) }} × 100
+                    = <b>{{ $f($h['hasil_kubik'] ?? 0, 2) }}%</b>
+                @else
+                    = <span style="color:#dc2626;">kubikasi kosong, tidak terhitung</span>
+                @endif
+            </div>
+
+            <div><b>Hasil tonase</b> = total tonase ÷ tonase × 100
+                @if(($h['tonase'] ?? 0) > 0)
+                    = {{ $f($h['sum_tonase'], 4) }} ÷ {{ $f($h['tonase'], 2) }} × 100
+                    = <b>{{ $f($h['hasil_tonase'] ?? 0, 2) }}%</b>
+                @else
+                    = <span style="color:#dc2626;">tonase kosong, tidak terhitung</span>
+                @endif
+            </div>
+
+            @foreach($h['warn'] as $x)
+            <div style="color:#b45309;">⚠️ {{ $x }}</div>
+            @endforeach
+        </div>
+        @empty
+        <div style="color:#64748b;font-size:13px;">Tidak ada tujuan tercatat di database untuk shipment ini.</div>
+        @endforelse
+
+        {{-- ③ OPTIMAL (LEVEL SHIPMENT) --}}
+        @if($rg)
+        <div style="font-weight:700;color:#2563eb;margin-top:12px;">③ Pengiriman Optimal (level shipment)</div>
+        <div style="margin:6px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13.5px;line-height:1.75;">
+            <div>Kubik: {{ $f($rg['sum_kubik'], 4) }} ÷ {{ $f($rg['kubikasi'], 2) }} × 100
+                = <b>{{ $rg['pct_kubik'] !== null ? $f($rg['pct_kubik'], 2) . '%' : '-' }}</b>
+                {{ ($rg['pct_kubik'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
+            <div>Tonase: {{ $f($rg['sum_tonase'], 4) }} ÷ {{ $f($rg['tonase'], 2) }} × 100
+                = <b>{{ $rg['pct_tonase'] !== null ? $f($rg['pct_tonase'], 2) . '%' : '-' }}</b>
+                {{ ($rg['pct_tonase'] ?? 0) >= 85 ? '(≥ 85% ✅)' : '(< 85%)' }}</div>
+            <div>Hasil:
+                @if($rg['pct_kubik'] === null && $rg['pct_tonase'] === null)
+                    <span class="badge gray">Tidak bisa dihitung (kapasitas kosong)</span>
+                @elseif($rg['optimal'])
+                    <span class="badge green">✅ OPTIMAL</span>
+                @else
+                    <span class="badge orange">⚠️ TIDAK OPTIMAL</span>
+                @endif
+                <span style="color:#64748b;">(optimal jika kubik ≥ 85% atau tonase ≥ 85%)</span>
+            </div>
+        </div>
+        @endif
+
+        {{-- ④ PERUBAHAN LAMA → BARU --}}
+        @if(count($pr))
+        <details style="margin-top:10px;">
+            <summary style="cursor:pointer;color:#d97706;font-weight:600;">🔄 {{ count($pr) }} perubahan (lama → baru)</summary>
+            <div style="overflow:auto;max-height:320px;">
+                <table style="font-size:13px;margin-top:6px;">
+                    <thead><tr><th>Kolom</th><th>Sebelumnya</th><th>Menjadi</th></tr></thead>
+                    <tbody>
+                    @foreach($pr as $c)
+                        <tr>
+                            <td><b>{{ $c['kolom'] }}</b></td>
+                            <td style="color:#dc2626;">{{ $c['lama'] === null ? '(kosong)' : \Illuminate\Support\Str::limit($c['lama'], 40) }}</td>
+                            <td style="color:#16a34a;font-weight:600;">{{ \Illuminate\Support\Str::limit($c['baru'], 40) }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        @else
+        <div style="color:#64748b;font-size:13px;margin-top:8px;">Tidak ada nilai yang berubah</div>
+        @endif
+
+        @foreach($s['warnings'] ?? [] as $w)
+        <div style="color:#b45309;font-size:13px;">⚠️ {{ $w }}</div>
+        @endforeach
+    </details>
+    @endforeach
+    </div>
+
+    @if($totalKey > $list->count())
+    <div style="font-size:13px;color:#64748b;margin-top:6px;">
+        Menampilkan {{ $list->count() }} dari {{ number_format($totalKey) }} shipment (yang bermasalah ditampilkan dulu).
+    </div>
+    @endif
+</details>
+@endif
+@endforeach
 
             {{-- BARIS ERROR --}}
             @if(!empty($u['rows']['failed']))

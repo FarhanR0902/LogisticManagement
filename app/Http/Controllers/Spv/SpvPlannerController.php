@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Spv;
 use App\Imports\UpdateQtyPgiImport;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+
 use Illuminate\Support\Facades\DB;
 use App\Models\LogistikPengiriman;
 use App\Imports\CekPerubahanImport;
@@ -12,6 +13,7 @@ use App\Models\LogistikPengirimanPasuruan;
 use App\Models\TarifPengiriman;
 use App\Exports\PasuruanExportFull;
 use App\Exports\PasuruanReportData;
+use Illuminate\Support\Facades\Cache;
 use App\Exports\PasuruanReportExport;
 use App\Exports\LogistikReportDashboard;
 use App\Exports\XlsxSlicerInjector;
@@ -252,70 +254,47 @@ public function exportPasuruanReport(Request $request)
 
     return response()->download($full)->deleteFileAfterSend(true);
 }
-
- public function importQtyPgi(Request $request)
+public function importQtyPgi(Request $request)
 {
-    $request->validate([
-        'file' => 'required|mimes:xlsx,xls,csv',
-        'mode' => 'nullable|in:koreksi,do,semua',
-    ]);
+    $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv']);
+    set_time_limit(0);
 
-    $mode = in_array($request->input('mode'), ['koreksi', 'do'], true)
-        ? $request->input('mode')
-        : 'semua';
-
-    $import = new UpdateQtyPgiImport($mode);
-    Excel::import($import, $request->file('file'));
-
-    $message = "Qty DO: {$import->getQtyUpdated()} baris berhasil diupdate.";
-
-    if ($import->getQtySkipped() > 0) {
-        $message .= " {$import->getQtySkipped()} baris dilewati.";
-    }
-    if (!empty($import->getQtyNotFound())) {
-        $message .= " Qty tidak ketemu: " . implode(' | ', array_slice($import->getQtyNotFound(), 0, 5));
-        if (count($import->getQtyNotFound()) > 5) {
-            $message .= " (dan " . (count($import->getQtyNotFound()) - 5) . " lainnya)";
-        }
-    }
-    if (!empty($import->getQtyAmbiguous())) {
-        $message .= " Qty ambigu: " . implode(' | ', array_slice($import->getQtyAmbiguous(), 0, 5));
+    $lock = Cache::lock('import-logistik', 900);
+    if (!$lock->get()) {
+        return back()->with('error', 'Import lain masih berjalan, tunggu sebentar.');
     }
 
-        $message .= " || PGI Date: {$import->getPgiUpdated()} baris berhasil diupdate.";
+    try {
+        $mode = $request->input('mode', 'semua');
 
-        if (!empty($import->getPgiNotFound())) {
-            $message .= " PGI tidak ketemu: " . implode(', ', array_slice($import->getPgiNotFound(), 0, 5));
+        $import = new UpdateQtyPgiImport($mode);
+        Excel::import($import, $request->file('file'));
+        $akhir = $import;
+
+        // ulangi (maks 3x) kalau yang gagal hanya hitung CR karena deadlock
+        for ($i = 0; $i < 3; $i++) {
+            $err = $akhir->getStepErrors();
+            if (count($err) !== 1 || !str_starts_with($err[0], 'CR, hasil kubik/tonase: Database sedang dipakai')) {
+                break;
+            }
+            sleep(2);
+            $akhir = new UpdateQtyPgiImport($mode);
+            Excel::import($akhir, $request->file('file'));
         }
 
-        // ===== BARU: kirim kontribusi & biaya kirim =====
-        if ($import->getBiayaKirimUpdated() > 0) {
-            $message .= " || Kirim Kontribusi & Biaya Kirim: {$import->getBiayaKirimUpdated()} shipment "
-                . "({$import->getKontribusiRowsUpdated()} baris DO) berhasil diupdate.";
-        }
-        $changed = $import->getChangedCols();
-if (!empty($changed)) {
-    $parts = [];
-    foreach ($changed as $col => $n) {
-        $parts[] = "{$col}: {$n} baris";
+        return back()->with('update_result', [
+            'mode'         => $import->getMode(),
+            'row_total'    => $import->getRowReportTotal(),   // dari percobaan pertama
+            'rows'         => $import->getRowReport(),
+            'ship_summary' => $akhir->getShipSummary(),       // dari percobaan terakhir
+            'shipments'    => $akhir->getShipReport(),
+            'step_errors'  => $akhir->getStepErrors(),
+            'tarif_miss'   => $akhir->getTarifNotFound(),
+        ]);
+    } finally {
+        $lock->release();
     }
-    $message .= " || Koreksi data: " . implode(', ', $parts) . ".";
 }
-        $redirect = redirect()->back()->with('success', $message);
-
-        // peringatan / shipment yang dilewati
-        $skipped = $import->getBiayaSkipped();
-        if (!empty($skipped)) {
-            $redirect->with(
-                'warning',
-                'Biaya dilewati/peringatan: ' . implode(' | ', array_slice($skipped, 0, 10))
-                    . (count($skipped) > 10 ? ' (dan ' . (count($skipped) - 10) . ' lainnya)' : '')
-            );
-        }
-
-        return $redirect;
-    }
-
     public function cekPerubahan(Request $request)
 {
     $request->validate(['file' => 'required|mimes:xlsx,xls,csv']);
