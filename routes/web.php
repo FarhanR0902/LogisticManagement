@@ -135,13 +135,13 @@ Route::prefix('planner')->group(function () {
     Route::get('/import-dates', [PlannerController::class, 'importDates'])->name('planner.importDates');
     Route::get('/planner/alerts', [App\Http\Controllers\Planner\PlannerController::class, 'alerts'])
         ->name('planner.alerts');
-        
-Route::post('/planner/delete-bulk', [PlannerController::class, 'deleteBulk'])->name('planner.delete.bulk');
-        // taruh sebelum route planner lain
-Route::get('/planner/pilih-periode', [PlannerController::class, 'pilihPeriode'])->name('planner.periode');
+
+    Route::post('/planner/delete-bulk', [PlannerController::class, 'deleteBulk'])->name('planner.delete.bulk');
+    // taruh sebelum route planner lain
+    Route::get('/planner/pilih-periode', [PlannerController::class, 'pilihPeriode'])->name('planner.periode');
     Route::get('/planner/export-report', [PlannerController::class, 'exportPlannerReport'])
         ->name('planner.export.report');
-        Route::get('/planner/export-cepat', [PlannerController::class, 'exportCepat'])->name('planner.export.cepat');
+    Route::get('/planner/export-cepat', [PlannerController::class, 'exportCepat'])->name('planner.export.cepat');
 
     Route::get('/planner/in-transit', [PlannerController::class, 'inTransit'])
         ->name('planner.intransit');
@@ -166,8 +166,8 @@ Route::get('/planner/pilih-periode', [PlannerController::class, 'pilihPeriode'])
     Route::get('/planner/belum-armada', [PlannerController::class, 'belumArmada'])
         ->name('planner.belum_armada');
 
- Route::get('/planner/export', [PlannerController::class, 'exportPlannerReport'])
-    ->name('planner.export');   
+    Route::get('/planner/export', [PlannerController::class, 'exportPlannerReport'])
+        ->name('planner.export');
 
     // Route::get('/data', [PlannerController::class, 'index'])
     //     ->name('index');
@@ -245,8 +245,10 @@ Route::get(
 )->name('monitoring.datalogistik');
 Route::get('/monitoring/periode', [MonitoringController::class, 'pilihPeriode'])
     ->name('monitoring.periode');
-    Route::post('/monitoring/hitung-ulang-sla', [MonitoringController::class, 'hitungUlangSla'])
+Route::post('/monitoring/hitung-ulang-sla', [MonitoringController::class, 'hitungUlangSla'])
     ->name('monitoring.hitungUlangSla');
+Route::get('/monitoring/column-values', [MonitoringController::class, 'columnValues'])
+    ->name('monitoring.columnValues');
 
 Route::post('/monitoring/fill-pic', [MonitoringController::class, 'fillPic'])->name('monitoring.fill.pic');
 Route::post('/monitoring/fill-pic', [MonitoringController::class, 'fillPic'])->name('monitoring.fill.pic');
@@ -262,7 +264,7 @@ Route::get('/monitoring/shipment-list', [MonitoringController::class, 'shipmentL
 Route::put('/monitoring/update/{id}', [MonitoringController::class, 'updateMonitoring'])->name('monitoring.update');
 Route::post('/monitoring/update-batch', [MonitoringController::class, 'updateMonitoringBatch'])->name('monitoring.update.batch');
 
-    Route::get('/monitoring/export-report', [MonitoringController::class, 'exportReport'])
+Route::get('/monitoring/export-report', [MonitoringController::class, 'exportReport'])
     ->name('monitoring.exportReport');
 Route::get('/monitoring/in-transit', [MonitoringController::class, 'inTransit'])
     ->name('monitoring.intransit');
@@ -310,8 +312,8 @@ Route::prefix('manager/gabungan')->group(function () {
     Route::get('/in-transit', [GabunganController::class, 'inTransit'])->name('manager.gabungan.intransit');
     Route::get('/list/{kpi}', [GabunganController::class, 'list'])->name('manager.gabungan.list');
     Route::get('gabungan/alert/{tipe}/export', [GabunganController::class, 'alertExport'])
-    ->name('manager.gabungan.alert.export');
-      Route::get('/export', [GabunganController::class, 'export'])
+        ->name('manager.gabungan.alert.export');
+    Route::get('/export', [GabunganController::class, 'export'])
         ->name('manager.gabungan.export');
     Route::get('/export-laporan', [GabunganController::class, 'exportLaporan'])
         ->name('manager.gabungan.export.laporan');
@@ -444,12 +446,12 @@ Route::prefix('sales')->name('sales.')->group(function () {
     Route::get('/data-gabungan', [SalesController::class, 'dataGabungan'])->name('data.gabungan');
     Route::post('/data-gabungan/ajax', [SalesController::class, 'dataGabunganAjax'])->name('data.gabungan.ajax');
     Route::get('/data-gabungan/detail', [SalesGabunganController::class, 'detail'])->name('data.gabungan.detail');
-Route::middleware(['auth', 'role:sales,developer'])->group(function () {
-    Route::get('/data-logistik',        [SalesController::class, 'dataLogistik'])->name('logistik');
-    Route::post('/data-logistik/ajax',  [SalesController::class, 'dataLogistikAjax'])->name('logistik.ajax');
-    Route::get('/data-logistik/detail', [SalesController::class, 'dataLogistikDetail'])->name('logistik.detail');
-    Route::get('/data-logistik/export', [SalesController::class, 'dataLogistikExport'])->name('logistik.export');
-});
+    Route::middleware(['auth', 'role:sales,developer'])->group(function () {
+        Route::get('/data-logistik',        [SalesController::class, 'dataLogistik'])->name('logistik');
+        Route::post('/data-logistik/ajax',  [SalesController::class, 'dataLogistikAjax'])->name('logistik.ajax');
+        Route::get('/data-logistik/detail', [SalesController::class, 'dataLogistikDetail'])->name('logistik.detail');
+        Route::get('/data-logistik/export', [SalesController::class, 'dataLogistikExport'])->name('logistik.export');
+    });
     // ... sisanya tetap
     // ===== SUMMARY =====
     Route::get('/summary-area', [SalesController::class, 'summaryArea'])->name('summary.area');
@@ -510,8 +512,8 @@ Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
         ->name('full.data.logistik.ajax');
     Route::post('/logistik/import-qty-pgi', [SpvPlannerController::class, 'importQtyPgi'])
         ->name('logistik.importQtyPgi');
-        Route::post('/spvplanner/cek-perubahan', [SpvPlannerController::class, 'cekPerubahan'])
-    ->name('spvplanner.cek-perubahan');
+    Route::post('/spvplanner/cek-perubahan', [SpvPlannerController::class, 'cekPerubahan'])
+        ->name('spvplanner.cek-perubahan');
     Route::get('/data-logistik-pasuruan', [SpvPlannerController::class, 'dataLogistikPasuruan'])
         ->name('spvplanner.data.pasuruan');
     Route::post('/spvplanner/tarif/import', [App\Http\Controllers\Spv\TarifPengirimanController::class, 'import'])
@@ -525,11 +527,15 @@ Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
 
     Route::post('/spvplanner/tarif/bulk-update', [App\Http\Controllers\Spv\TarifPengirimanController::class, 'bulkUpdate'])
         ->name('spvplanner.tarif.bulk-update');
-Route::get('/spvplanner/data-logistik-pasuruan/export-full',
-    [SpvPlannerController::class, 'exportPasuruanFull'])->name('spvplanner.pasuruan.export.full');
+    Route::get(
+        '/spvplanner/data-logistik-pasuruan/export-full',
+        [SpvPlannerController::class, 'exportPasuruanFull']
+    )->name('spvplanner.pasuruan.export.full');
 
-Route::get('/spvplanner/data-logistik-pasuruan/export-report',
-    [SpvPlannerController::class, 'exportPasuruanReport'])->name('spvplanner.pasuruan.export.report');
+    Route::get(
+        '/spvplanner/data-logistik-pasuruan/export-report',
+        [SpvPlannerController::class, 'exportPasuruanReport']
+    )->name('spvplanner.pasuruan.export.report');
     // route baru untuk AJAX DataTables
     Route::post('/data-logistik-pasuruan/ajax', [SpvPlannerController::class, 'dataLogistikPasuruanAjax'])
         ->name('spvplanner.data.pasuruan.ajax');
@@ -549,7 +555,7 @@ Route::get('/spvplanner/data-logistik-pasuruan/export-report',
 
     Route::post('/spvplanner/data-planner/delete-filtered', [SpvPlannerController::class, 'deleteFiltered'])
         ->name('spvplanner.deleteFiltered');
-           Route::post('/lock-urutan', [SpvPlannerController::class, 'toggleLockUrutan'])
+    Route::post('/lock-urutan', [SpvPlannerController::class, 'toggleLockUrutan'])
         ->name('spvplanner.lockUrutan');
 
     Route::post('/spvplanner/data-pasuruan/delete-filtered', [SpvPlannerController::class, 'deleteFilteredPasuruan'])
@@ -624,8 +630,8 @@ Route::get('/spvplanner/data-logistik-pasuruan/export-report',
         '/spvplanner/update-gudang23',
         [PlannerController::class, 'updateGudang23']
     )->name('spvplanner.updateGudang23');
-   Route::get('/spvplanner/import-dates', [PlannerController::class, 'importDates'])
-    ->name('spvplanner.importDates');
+    Route::get('/spvplanner/import-dates', [PlannerController::class, 'importDates'])
+        ->name('spvplanner.importDates');
     Route::post('/archive', [SpvPlannerController::class, 'archive'])
         ->name('spvplanner.archive');
     Route::get(
@@ -670,11 +676,11 @@ Route::middleware(['auth'])
         )->name('spvmonitoring.update');
         Route::get('/dashboard', [SpvMonitoringController::class, 'dashboard'])
             ->name('dashboard');
-          Route::get('/monitoring/shipment-list', [MonitoringController::class, 'shipmentList'])
-    ->name('monitoring.shipmentList');
+        Route::get('/monitoring/shipment-list', [MonitoringController::class, 'shipmentList'])
+            ->name('monitoring.shipmentList');
 
-    Route::get('/monitoring/export-report', [MonitoringController::class, 'exportReport'])
-    ->name('monitoring.exportReport');
+        Route::get('/monitoring/export-report', [MonitoringController::class, 'exportReport'])
+            ->name('monitoring.exportReport');
         Route::get('in-transit-pasuruan', [SpvMonitoringController::class, 'inTransitPasuruan'])
             ->name('intransit.pasuruan');
         Route::get('/belum-tiba-gudang', [SpvMonitoringController::class, 'belumTibaGudang'])
@@ -684,8 +690,8 @@ Route::middleware(['auth'])
 
 
 
-      Route::get('/datalogistik', [MonitoringController::class, 'dataLogistik'])
-    ->name('datalogistik');
+        Route::get('/datalogistik', [MonitoringController::class, 'dataLogistik'])
+            ->name('datalogistik');
 
         Route::get('tujuan-filter', [TujuanFilterController::class, 'index'])->name('tujuan.index');
         Route::get('tujuan-filter/create', [TujuanFilterController::class, 'create'])->name('tujuan.create');
@@ -1003,8 +1009,8 @@ Route::prefix('pasuruan')->group(function () {
         ->name('pasuruan.deleteFiltered');
     Route::get('/export-full', [PasuruanController::class, 'exportFull'])
         ->name('pasuruan.export.full');
-        Route::get('/pasuruan/export-report', [PasuruanController::class, 'exportReport'])
-    ->name('pasuruan.export.report');
+    Route::get('/pasuruan/export-report', [PasuruanController::class, 'exportReport'])
+        ->name('pasuruan.export.report');
 
     Route::post('/data-ajax-pasuruan', [PasuruanController::class, 'dataAjaxPasuruan'])
         ->name('pasuruan.dataAjaxPasuruan');
@@ -1139,7 +1145,7 @@ Route::middleware(['auth', 'role:principle,developer'])->prefix('principle')->na
     Route::post('/import',        [LogistikPrincipleController::class, 'import'])->name('import');
     Route::post('/',              [LogistikPrincipleController::class, 'store'])->name('store');
     Route::put('/{id}',           [LogistikPrincipleController::class, 'update'])->name('update');
-  Route::get('/filter-values', [LogistikPrincipleController::class, 'filterValues'])->name('filter.values');
+    Route::get('/filter-values', [LogistikPrincipleController::class, 'filterValues'])->name('filter.values');
     Route::delete('/{id}',        [LogistikPrincipleController::class, 'destroy'])->name('destroy');
 });
 

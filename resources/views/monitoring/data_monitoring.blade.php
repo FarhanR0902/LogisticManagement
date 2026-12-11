@@ -228,6 +228,13 @@
         tr.row-dirty .save-btn { background: #f59e0b; }
 
         #btnSaveAll .badge { color: #111827; }
+
+        #colMenu {
+    position: fixed; z-index: 99998; width: 260px;
+    background: #fff; border: 1px solid #d1d5db; border-radius: 10px;
+    padding: 8px; box-shadow: 0 10px 25px rgba(0,0,0,.2);
+}
+th.th-colmenu { cursor: pointer; }
     </style>
 
 </head>
@@ -295,6 +302,18 @@
             <label class="kel-check"><input type="checkbox" class="kel-chk" value="sampai_tujuan"> 🚚 Sampai Tujuan (belum bongkar)</label>
         </div>
     </div>
+    
+    <div id="colMenu" style="display:none;">
+        <button type="button" id="btnColSort" class="kel-btn">↕ Sort</button>
+        <button type="button" id="btnColFilter" class="kel-btn">🔍 Filter</button>
+        <div id="colFilterPanel" style="display:none; margin-top:6px;">
+            <input type="text" id="colFilterSearch" placeholder="Cari..." autocomplete="off" style="margin-bottom:4px;">
+            <div class="ms-dd-actions"><a href="#" id="colFilterAll">Pilih semua</a><a href="#" id="colFilterClear">Hapus</a></div>
+            <div class="ms-dd-list" id="colFilterList"></div>
+        </div>
+    </div>
+
+
 
     <div class="container-fluid px-3">
         @if(session('success'))
@@ -455,45 +474,50 @@
 
         <div class="card">
             <table id="tableMonitoring" class="display nowrap">
-                <thead>
-                    <tr>
-                        <th>Tanggal Keluar Gudang</th>
-                        <th class="editable">Act PGI Date</th>
-                        <th>Dist Channel</th>
-                        <th>Area</th>
-                        <th>No Shipment</th>
-                        <th>Tujuan</th>
-                        <th>Ekspedisi</th>
-                        <th class="editable">PIC</th>
-                        <th class="editable">Status</th>
-                        <th>Alert</th>
-                        <th>Total DO Qty</th>
-                        <th class="editable">Selisih Qty Do</th>
-                        <th class="editable">Biaya Kuli</th>
-                        <th>Total Biaya kuli</th>
-                        <th>Qty Actual Do</th>
-                        <th class="editable">Reason Qty</th>
-                        <th class="editable">Urutan Bongkar</th>
-                        <th>Estimasi Tiba</th>
-                        <th class="editable">Tanggal Tiba</th>
-                        <th>Lama Perjalanan</th>
-                        <th>SLA Tiba</th>
-                        <th class="editable">Tanggal Bongkar</th>
-                        <th>Status Bongkar</th>
-                        <th>Overstay</th>
-                        <th>SLA Bongkar</th>
-                        <th class="editable">Reason Tiba</th>
-                        <th class="editable">Reason Bongkar</th>
-                        <th class="editable">Remarks</th>
-                        <th class="editable">Nama Kapal</th>
-                        <th class="editable">ETD</th>
-                        <th class="editable">ETA</th>
-                        <th class="editable">ATD</th>
-                        <th class="editable">ATA</th>
-                        <th class="th-kelengkapan" style="cursor:pointer;">Kelengkapan Data <span class="kel-ind"></span></th>
-                        <th>Action</th>
-                    </tr>
-                </thead>
+           <thead>
+    <tr>
+        <th class="th-colmenu" data-key="keluar_gudang">Tanggal Keluar Gudang <span class="col-ind"></span></th>
+        <th class="editable">Act PGI Date</th>
+        <th class="th-colmenu" data-key="dist_channel">Dist Channel <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="area">Area <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="no_shipment">No Shipment <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="tujuan">Tujuan <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="ekpedisi">Ekspedisi <span class="col-ind"></span></th>
+        <th class="editable">PIC</th>
+        <th class="editable">Status</th>
+        <th class="th-colmenu" data-key="alert">Alert <span class="col-ind"></span></th>
+
+        <th class="editable">Urutan Bongkar</th>
+        <th class="th-colmenu" data-key="estimasi_tiba">Estimasi Tiba <span class="col-ind"></span></th>
+
+        <th class="editable">Tanggal Tiba</th>
+        <th class="editable">Tanggal Bongkar</th>
+        <th class="editable">Reason Tiba</th>
+        <th class="editable">Reason Bongkar</th>
+        <th class="editable">ETD</th>
+        <th class="editable">ETA</th>
+        <th class="editable">ATD</th>
+        <th class="editable">ATA</th>
+        <th class="editable">Nama Kapal</th>
+        <th class="editable">Remarks</th>
+
+        <th class="th-colmenu" data-key="lama_perjalanan">Lama Perjalanan <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="sla_tiba">SLA Tiba <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="status_bongkar">Status Bongkar <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="overstay_days">Overstay <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="sla_bongkar">SLA Bongkar <span class="col-ind"></span></th>
+
+        <th class="th-colmenu" data-key="total_do_qty_car">Total DO Qty <span class="col-ind"></span></th>
+        <th class="editable">Selisih Qty Do</th>
+        <th class="editable">Biaya Kuli</th>
+        <th class="th-colmenu" data-key="total_biaya_kuli">Total Biaya kuli <span class="col-ind"></span></th>
+        <th class="th-colmenu" data-key="qty_monitoring">Qty Actual Do <span class="col-ind"></span></th>
+        <th class="editable">Reason Qty</th>
+
+        <th class="th-kelengkapan" style="cursor:pointer;">Kelengkapan Data <span class="kel-ind"></span></th>
+        <th>Action</th>
+    </tr>
+</thead>
                 <tbody></tbody>
             </table>
 
@@ -517,7 +541,11 @@
                 let kelFilter = [];
                 let lastOrderStr = null;
                 let editedRowIds = new Set(); // id baris yang PERNAH diedit selama sesi ini
-
+let colFilters = {};                    // { key: [nilai, ...] }
+let colSort = { key: '', dir: '' };
+let colActiveKey = null;
+let colValuesReq = null;
+let colTimer = null;
                 // ================= FILTER TANGGAL SHIPMENT (kalender + badge) =================
                 let tglShipmentFilter = '';
                 let shipmentDates = {};   // { 'YYYY-MM-DD': {total, belum} }
@@ -770,16 +798,19 @@
                                 d.keluar_gudang_sampai = kg.sampai;
                                 d.tanggal_shipment = tglShipmentFilter;
 
-                                // kalau user klik sort kolom lain, sort kelengkapan otomatis dilepas
+                                                              // kalau user klik sort kolom editable, sort kelengkapan & sort header otomatis dilepas
                                 let curOrder = JSON.stringify(d.order);
-                                if (lastOrderStr !== null && curOrder !== lastOrderStr && kelSort) {
-                                    kelSort = '';
-                                    updateKelIndicator();
+                                if (lastOrderStr !== null && curOrder !== lastOrderStr) {
+                                    if (kelSort) { kelSort = ''; updateKelIndicator(); }
+                                    if (colSort.key) { colSort = { key: '', dir: '' }; updateColIndicators(); }
                                 }
                                 lastOrderStr = curOrder;
 
                                 d.kelengkapan = kelFilter;
                                 d.kelengkapan_sort = kelSort;
+                                d.col_filter = colFilters;
+                                d.col_sort_key = colSort.key;
+                                d.col_sort_dir = colSort.dir;
                             }
                         },
                         scrollX: true,
@@ -797,18 +828,18 @@
                             processing: "Memuat data...",
                             paginate: { previous: "«", next: "»" }
                         },
-                        columnDefs: [
-                            { width: "120px", targets: [0, 1, 2, 6, 9] },
-                            { width: "160px", targets: [8] },
-                            { width: "140px", targets: [3] },
-                            { width: "350px", targets: 4 },
-                            { width: "150px", targets: [5] },
-                            { width: "180px", targets: [10, 13] },
-                            { width: "185px", targets: [18, 21] },
-                            { width: "220px", targets: [33] },
-                            // kolom badge/HTML hasil kalkulasi -> tidak bisa di-sort
-                            { orderable: false, targets: [9, 22, 33, 34] },
-                        ],
+                    columnDefs: [
+    { width: "120px", targets: [0, 1, 2, 6, 9] },
+    { width: "160px", targets: [8] },
+    { width: "140px", targets: [3] },
+    { width: "350px", targets: 4 },
+    { width: "150px", targets: [5] },
+    { width: "180px", targets: [27, 30] },
+{ width: "185px", targets: [12, 13] },
+    { width: "220px", targets: [33] },
+    // kolom badge/HTML hasil kalkulasi -> tidak bisa di-sort
+{ orderable: false, targets: [0, 2, 3, 4, 5, 6, 9, 11, 22, 23, 24, 25, 26, 27, 30, 31, 33, 34] },
+],
                         createdRow: function(row, data, dataIndex) {
                             let $btn = $(row).find('.save-btn');
                             $(row).attr('data-id', $btn.data('id'));
@@ -888,9 +919,13 @@
                         fpShip.clear(false);
                         tglShipmentFilter = '';
 
-                        kelSort = ''; kelFilter = [];
+                                            kelSort = ''; kelFilter = [];
                         $('.kel-chk').prop('checked', false);
                         updateKelIndicator();
+
+                        colFilters = {}; colSort = { key: '', dir: '' };   // <-- tambah
+                        updateColIndicators();                              // <-- tambah
+
                         table.draw();
                         loadAlertControl(false);
                     });
@@ -942,7 +977,124 @@
                         setTimeout(function() { loadAlertControl(true); }, 300);
                     });
                 });   // <-- penutup $(document).ready
+// ================= HEADER MENU (sort & filter kolom non-editable) =================
+function updateColIndicators() {
+    $('th.th-colmenu').each(function () {
+        const key = $(this).data('key');
+        let t = '';
+        if (colSort.key === key) t += colSort.dir === 'asc' ? ' ⬆' : ' ⬇';
+        const n = (colFilters[key] || []).length;
+        if (n) t += ' 🔍' + n;
+        $(this).find('.col-ind').text(t);
+    });
+}
 
+function updateColSortBtn() {
+    $('#btnColSort').text(
+        colSort.key === colActiveKey && colSort.dir === 'asc'  ? '⬆ Sort: Kecil → Besar (A-Z)' :
+        colSort.key === colActiveKey && colSort.dir === 'desc' ? '⬇ Sort: Besar → Kecil (Z-A)' : '↕ Sort'
+    );
+}
+
+// klik header -> buka menu
+$(document).on('click', 'th.th-colmenu', function (e) {
+    e.stopPropagation();
+    const key = $(this).data('key');
+    const $m = $('#colMenu');
+
+    if ($m.is(':visible') && colActiveKey === key) { $m.hide(); return; }
+
+    colActiveKey = key;
+    $('#kelengkapanMenu').hide();
+    $('#colFilterPanel').hide();
+    $('#colFilterList').empty();
+    $('#colFilterSearch').val('');
+    updateColSortBtn();
+
+    const r = this.getBoundingClientRect();
+    $m.css({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 280)) }).show();
+});
+
+// klik di luar -> tutup
+$(document).on('click', function (e) {
+    if (!$(e.target).closest('#colMenu').length) $('#colMenu').hide();
+});
+
+// Sort: off -> asc -> desc -> off
+$('#btnColSort').on('click', function () {
+    const k = colActiveKey;
+    const next = colSort.key === k ? (colSort.dir === 'asc' ? 'desc' : '') : 'asc';
+    colSort = next ? { key: k, dir: next } : { key: '', dir: '' };
+
+    if (colSort.key) { kelSort = ''; updateKelIndicator(); }   // satu sort aktif saja
+    updateColIndicators();
+    $('#colMenu').hide();
+    table.draw();
+});
+
+// Filter: tampilkan checklist
+$('#btnColFilter').on('click', function () {
+    const $p = $('#colFilterPanel');
+    $p.toggle();
+    if ($p.is(':visible')) loadColValues(colActiveKey);
+});
+
+function loadColValues(key) {
+    const $list = $('#colFilterList').html('<div style="font-size:13px;color:#6b7280;padding:6px;">Memuat...</div>');
+    if (colValuesReq) colValuesReq.abort();
+
+    const kg = getKeluarRange();
+    colValuesReq = $.getJSON("{{ route('monitoring.columnValues') }}", {
+        key: key,
+        periode: periodeAktif,
+        tanggal_shipment: tglShipmentFilter,
+        pic_monitoring: getMulti('pic_monitoring'),
+        dist_channel: getMulti('dist_channel'),
+        area: getSelectedAreas(),
+        bulan: getMulti('bulan'),
+        tahun: getMulti('tahun'),
+        keluar_gudang_dari: kg.dari,
+        keluar_gudang_sampai: kg.sampai
+    }, function (res) {
+        const sel = new Set(colFilters[key] || []);
+        if (!res.length) { $list.html('<div style="font-size:13px;color:#6b7280;padding:6px;">Tidak ada data</div>'); return; }
+        $list.html(res.map(function (o) {
+            return '<label class="ms-dd-item"><input type="checkbox" class="col-chk" value="' + esc(o.v) + '"'
+                + (sel.has(o.v) ? ' checked' : '') + '><span>' + esc(o.l) + '</span></label>';
+        }).join(''));
+    }).fail(function (xhr, st) {
+        if (st !== 'abort') $list.html('<div style="font-size:13px;color:#ef4444;padding:6px;">Gagal memuat</div>');
+    });
+}
+
+function applyColFilter() {
+    const key = colActiveKey;
+    const vals = $('#colFilterList .col-chk:checked').map(function () { return this.value; }).get();
+    if (vals.length) colFilters[key] = vals; else delete colFilters[key];
+    updateColIndicators();
+    clearTimeout(colTimer);
+    colTimer = setTimeout(function () { table.draw(); }, 300);
+}
+
+$(document).on('change', '.col-chk', applyColFilter);
+
+$('#colFilterSearch').on('input', function () {
+    const q = $(this).val().toLowerCase().trim();
+    $('#colFilterList .ms-dd-item').each(function () {
+        $(this).toggle($(this).text().toLowerCase().indexOf(q) !== -1);
+    });
+});
+
+$('#colFilterAll').on('click', function (e) {
+    e.preventDefault();
+    $('#colFilterList .ms-dd-item:visible .col-chk').prop('checked', true);
+    applyColFilter();
+});
+$('#colFilterClear').on('click', function (e) {
+    e.preventDefault();
+    $('#colFilterList .col-chk').prop('checked', false);
+    applyColFilter();
+});
                 function esc(s) {
                     return String(s ?? '')
                         .replace(/&/g, '&amp;')
@@ -1066,9 +1218,11 @@
                 }
 
                 // klik header -> buka menu (Sort & Filter)
-                $(document).on('click', 'th.th-kelengkapan', function(e) {
+                 $(document).on('click', 'th.th-kelengkapan', function(e) {
                     e.stopPropagation();
+                    $('#colMenu').hide();            // <-- tambah baris ini
                     let $m = $('#kelengkapanMenu');
+
                     if ($m.is(':visible')) { $m.hide(); return; }
                     let r = this.getBoundingClientRect();
                     $('#kelFilterPanel').hide();
@@ -1083,12 +1237,13 @@
                 });
 
                 // tombol Sort: off -> desc -> asc -> off
-                $('#btnKelSort').on('click', function() {
-                    kelSort = kelSort === '' ? 'desc' : (kelSort === 'desc' ? 'asc' : '');
-                    updateKelIndicator();
-                    $('#kelengkapanMenu').hide();
-                    table.draw();
-                });
+              $('#btnKelSort').on('click', function() {
+    kelSort = kelSort === '' ? 'desc' : (kelSort === 'desc' ? 'asc' : '');
+    if (kelSort) { colSort = { key: '', dir: '' }; updateColIndicators(); }   // <-- tambah
+    updateKelIndicator();
+    $('#kelengkapanMenu').hide();
+    table.draw();
+});
 
                 // tombol Filter: tampilkan pilihan
                 $('#btnKelFilter').on('click', function() {

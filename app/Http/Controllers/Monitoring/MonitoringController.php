@@ -788,8 +788,9 @@ private function kecualikanShipment($query): void
 
         // hitung jumlah GRUP (shipment + tujuan), bukan jumlah baris DO.
         // Di-cache 60 detik per kombinasi filter (ganti halaman / urutan / search tidak menghitung ulang).
+        $this->applyKolomFilter($baseQuery, (array) $request->input('col_filter', []));
         $kunciTotal = 'monitoring.total.' . md5(json_encode(
-            $request->except(['draw', 'start', 'length', 'order', 'columns', 'search', '_', 'kelengkapan_sort'])
+          $request->except(['draw', 'start', 'length', 'order', 'columns', 'search', '_', 'kelengkapan_sort', 'col_sort_key', 'col_sort_dir'])
         ));
         $totalRecords = Cache::remember($kunciTotal, 60, fn() => $this->countGroups($baseQuery));
 
@@ -811,40 +812,19 @@ private function kecualikanShipment($query): void
         $query = LogistikPengiriman::query()
             ->whereIn('id', $this->groupIdsQuery($baseQuery));
 
-        // ================= ORDERING =================
-        $orderColumnMap = [
-            0  => 'tanggal_keluar_gudang',
-            1  => 'act_pgi_date',
-            2  => 'dist_channel',
-            3  => 'area',
-            4  => 'no_shipment',
-            5  => 'tujuan',
-            6  => 'ekpedisi',
-            7  => 'pic_monitoring',
-            8  => 'status_kendaraan',
-            10 => 'total_do_qty_car',
-            11 => 'selisih_qty',
-            12 => 'biaya_kuli',
-            13 => 'total_biaya_kuli',
-            14 => 'qty_monitoring',
-            15 => 'remarks_qty',
-            16 => 'act_urutan_bongkar',
-            17 => 'estimasi_tiba',
-            18 => 'tanggal_tiba',
-            19 => 'lama_perjalanan',
-            20 => 'sla_tiba',
-            21 => 'tanggal_bongkar',
-            23 => 'overstay_days',
-            24 => 'sla_bongkar',
-            25 => 'reason_tiba',
-            26 => 'reason_bongkar',
-            27 => 'remarks',
-            28 => 'nama_kapal',
-            29 => 'etd',
-            30 => 'eta',
-            31 => 'atd',
-            32 => 'ata',
-        ];
+     $orderColumnMap = [
+    0 => 'tanggal_keluar_gudang', 1 => 'act_pgi_date', 2 => 'dist_channel',
+    3 => 'area', 4 => 'no_shipment', 5 => 'tujuan', 6 => 'ekpedisi',
+    7 => 'pic_monitoring', 8 => 'status_kendaraan',
+    10 => 'act_urutan_bongkar', 11 => 'estimasi_tiba', 12 => 'tanggal_tiba',
+    13 => 'tanggal_bongkar', 14 => 'reason_tiba', 15 => 'reason_bongkar',
+    16 => 'etd', 17 => 'eta', 18 => 'atd', 19 => 'ata',
+    20 => 'nama_kapal', 21 => 'remarks',
+    22 => 'lama_perjalanan', 23 => 'sla_tiba',
+    25 => 'overstay_days', 26 => 'sla_bongkar',
+    27 => 'total_do_qty_car', 28 => 'selisih_qty', 29 => 'biaya_kuli',
+    30 => 'total_biaya_kuli', 31 => 'qty_monitoring', 32 => 'remarks_qty',
+];
 
         $orderCol = $request->input('order.0.column');
         $orderDir = strtolower($request->input('order.0.dir', 'asc')) === 'desc' ? 'DESC' : 'ASC';
@@ -853,6 +833,13 @@ private function kecualikanShipment($query): void
         if (in_array($kelSort, ['asc', 'desc'], true)) {
             $query->orderByRaw('(' . $this->kelengkapanSql() . ') ' . strtoupper($kelSort));
         }
+
+        $colKey = (string) $request->input('col_sort_key', '');
+$colDir = strtolower((string) $request->input('col_sort_dir', ''));
+$cfgKol = $this->kolomFilter();
+if (isset($cfgKol[$colKey]) && in_array($colDir, ['asc', 'desc'], true)) {
+    $query->orderByRaw('(' . ($cfgKol[$colKey]['sort'] ?? $cfgKol[$colKey]['expr']) . ') ' . strtoupper($colDir));
+}
 
         $query->orderByRaw("CASE WHEN NULLIF(TRIM(tanggal_bongkar), '') IS NOT NULL THEN 1 ELSE 0 END ASC");
         $query->orderByRaw('(' . $this->prioritasTampilSql() . ') ASC');
@@ -938,6 +925,113 @@ private function kecualikanShipment($query): void
         ]);
     }
 
+    /** Daftar kolom yang bisa di-sort/filter dari header. expr = nilai yang difilter, sort = (opsional) ekspresi urutan */
+private function kolomFilter(): array
+{
+    $filled = fn($c) => "NULLIF(TRIM({$c}), '') IS NOT NULL";
+    $keluar = $this->keluarTerakhirSql();
+    $lead   = "CAST(COALESCE(NULLIF(TRIM(transport_lead_time),''),0) AS UNSIGNED)";
+    $est    = "DATE(COALESCE(NULLIF(TRIM(estimasi_tiba),''),
+                CASE WHEN {$keluar} > '1900-01-01' THEN DATE_ADD({$keluar}, INTERVAL {$lead} DAY) END))";
+    $blocked = $this->blockedSql();
+    $sisa    = "DATEDIFF({$est}, CURDATE())";
+
+    // angka grup (shipment + tujuan), sama seperti yang tampil di tabel
+    $sumGrup = fn($col) => "(SELECT SUM(COALESCE(x.{$col},0)) FROM logistik_pengiriman x
+        WHERE x.no_shipment = logistik_pengiriman.no_shipment
+          AND COALESCE(x.tujuan,'') = COALESCE(logistik_pengiriman.tujuan,''))";
+
+    $alert = "CASE
+        WHEN {$filled('tanggal_bongkar')} THEN 'Sudah Selesai'
+        WHEN {$filled('tanggal_tiba')} THEN 'Tiba (Belum Bongkar)'
+        WHEN {$blocked} THEN 'Di Gudang Berikutnya'
+        WHEN {$est} IS NULL THEN NULL
+        WHEN {$sisa} < 0 THEN CONCAT('Pending Tiba H+', ABS({$sisa}))
+        WHEN {$sisa} <= 7 THEN CONCAT('H-', {$sisa})
+        ELSE 'ON TRACK' END";
+
+    $alertSort = "CASE
+        WHEN {$filled('tanggal_bongkar')} THEN 100000
+        WHEN {$filled('tanggal_tiba')} THEN 99999
+        WHEN {$blocked} THEN 99998
+        ELSE COALESCE({$sisa}, 99997) END";
+
+    $statusBongkar = "CASE
+        WHEN {$filled('tanggal_bongkar')} THEN 'Sudah Bongkar'
+        WHEN {$filled('tanggal_tiba')} THEN CONCAT('Pending Bongkar H+', GREATEST(0, DATEDIFF(CURDATE(), DATE(tanggal_tiba))))
+        ELSE NULL END";
+
+    $statusBongkarSort = "CASE
+        WHEN {$filled('tanggal_bongkar')} THEN -1
+        WHEN {$filled('tanggal_tiba')} THEN GREATEST(0, DATEDIFF(CURDATE(), DATE(tanggal_tiba)))
+        ELSE -2 END";
+
+    return [
+        'keluar_gudang'    => ['expr' => "NULLIF(DATE({$keluar}),'1900-01-01')", 'type' => 'date', 'sort' => $keluar],
+        'dist_channel'     => ['expr' => 'dist_channel'],
+        'area'             => ['expr' => 'area'],
+        'no_shipment'      => ['expr' => 'no_shipment'],
+        'tujuan'           => ['expr' => 'tujuan'],
+        'ekpedisi'         => ['expr' => 'ekpedisi'],
+        'alert'            => ['expr' => $alert, 'sort' => $alertSort],
+        'estimasi_tiba'    => ['expr' => $est, 'type' => 'date'],
+        'lama_perjalanan'  => ['expr' => 'lama_perjalanan'],
+        'sla_tiba'         => ['expr' => 'sla_tiba'],
+        'status_bongkar'   => ['expr' => $statusBongkar, 'sort' => $statusBongkarSort],
+        'overstay_days'    => ['expr' => 'overstay_days'],
+        'sla_bongkar'      => ['expr' => 'sla_bongkar'],
+        'total_do_qty_car' => ['expr' => $sumGrup('total_do_qty_car')],
+        'total_biaya_kuli' => ['expr' => $sumGrup('total_biaya_kuli')],
+        'qty_monitoring'   => ['expr' => $sumGrup('qty_monitoring')],
+    ];
+}
+
+/** nilai kolom jadi string seragam; kosong -> '__kosong__' */
+private function kolomVal(string $expr): string
+{
+    return "COALESCE(NULLIF(TRIM(CAST(({$expr}) AS CHAR)),''),'__kosong__')";
+}
+
+private function applyKolomFilter($query, array $filters): void
+{
+    $cfg = $this->kolomFilter();
+
+    foreach ($filters as $key => $vals) {
+        if (!isset($cfg[$key]) || !is_array($vals)) continue;
+
+        $vals = array_values(array_filter($vals, fn($v) => is_scalar($v) && $v !== ''));
+        if (!$vals) continue;
+
+        $ph = implode(',', array_fill(0, count($vals), '?'));
+        $query->whereRaw($this->kolomVal($cfg[$key]['expr']) . " IN ({$ph})", array_map('strval', $vals));
+    }
+}
+
+/** Isi checklist filter header: nilai distinct kolom (ikut periode + filter atas) */
+public function columnValues(Request $request)
+{
+    $cfg = $this->kolomFilter()[(string) $request->input('key')] ?? null;
+    if (!$cfg) return response()->json([], 404);
+    if (empty($this->multiInput($request, 'periode'))) return response()->json([]);
+
+    $q = DB::table('logistik_pengiriman');
+    $this->applyCommonFilters($q, $request);
+
+    $vals = $q->selectRaw($this->kolomVal($cfg['expr']) . ' AS v')
+        ->distinct()->limit(1000)->pluck('v')
+        ->sort(SORT_NATURAL | SORT_FLAG_CASE)->values();
+
+    // '(Kosong)' di paling bawah
+    $vals = $vals->reject(fn($v) => $v === '__kosong__')->values()
+        ->when($vals->contains('__kosong__'), fn($c) => $c->push('__kosong__'));
+
+    $isDate = ($cfg['type'] ?? '') === 'date';
+
+    return response()->json($vals->map(fn($v) => [
+        'v' => $v,
+        'l' => $v === '__kosong__' ? '(Kosong)' : ($isDate ? date('d-m-Y', strtotime($v)) : $v),
+    ])->values());
+}
     /**
      * Bangun 1 baris (array kolom, index HARUS sinkron dengan
      * <thead> di data_monitoring.blade.php).
@@ -1087,7 +1181,7 @@ private function kecualikanShipment($query): void
         // PIC: pakai yang tersimpan, kalau kosong tampilkan hasil aturan (no_shipment + planner)
         $picValue = $r->pic_monitoring ?: $this->resolvePic($r->no_shipment, $r->planner);
 
-        return [
+        $cols = [
             // 0 Tanggal Keluar Gudang
             $blocked
                 ? '<span class="badge red">' . e($blockedLabel) . '</span>'
@@ -1169,9 +1263,21 @@ private function kecualikanShipment($query): void
             '<input type="date" name="ata" value="' . ($r->ata ? date('Y-m-d', strtotime($r->ata)) : '') . '">',
             // 33 Kelengkapan Data
             $kelengkapanHtml,
-            // 34 Action
+                      // 34 Action
             '<span class="save-status"></span><button type="button" class="save-btn" data-id="' . $id . '" onclick="saveRow(this)">SAVE</button>',
         ];
+
+        // urutan tampil kolom (angka = nomor kolom di atas)
+$urutan = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+    16, 17, 18, 21, 25, 26,      // urutan bongkar, ESTIMASI, tgl tiba, tgl bongkar, reason
+    29, 30, 31, 32, 28, 27,      // ETD, ETA, ATD, ATA, nama kapal, remarks
+    19, 20, 22, 23, 24,          // SLA
+    10, 11, 12, 13, 14, 15,      // total DO qty dst
+    33, 34,
+];
+
+        return array_map(fn($i) => $cols[$i], $urutan);
     }
 
     public function updateMonitoring(Request $request, $id)
