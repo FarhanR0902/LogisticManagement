@@ -31,6 +31,16 @@
         .badge { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; letter-spacing: .3px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
         .badge.green, .badge-green { background: #22c55e; }
         .badge.red, .badge-red { background: #ef4444; }
+        /* semua header tabel rata tengah (horizontal + vertikal) */
+#tableLogistik thead th,
+.dataTables_scrollHead table.dataTable thead th,
+.dataTables_scrollHead table.dataTable thead td {
+    text-align: center !important;
+    vertical-align: middle !important;
+    /* kiri = kanan supaya teks benar-benar di tengah, ruang kanan tetap cukup untuk ikon sort */
+    padding-left: 26px !important;
+    padding-right: 26px !important;
+}
         .badge.gray, .badge-gray { background: #64748b; }
         .badge.orange, .badge-orange { background: #f97316; }
         .badge.blue, .badge-blue { background: #2563eb; }
@@ -104,12 +114,6 @@
        <div class="filter-box">
     <form id="filterForm" onsubmit="return false;">
 
-        <select id="filterPlanner" name="planner">
-            <option value="">Semua Planner</option>
-            @foreach($planners as $p)
-                <option value="{{ $p }}">{{ $p }}</option>
-            @endforeach
-        </select>
 
         <div class="ms-dd" id="filterArea" data-default="Semua Area">
             <button type="button" class="ms-dd-btn">

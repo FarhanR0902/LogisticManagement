@@ -147,7 +147,11 @@ foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
         if (!empty($f['keluar_gudang_sampai'])) $q->whereRaw("DATE({$keluar}) <= ?", [$f['keluar_gudang_sampai']]);
         if (!empty($f['keluar_gudang_tgl']))    $q->whereDate('tanggal_keluar_gudang', $f['keluar_gudang_tgl']);
         if (!empty($f['tgl_dari']))             $q->whereRaw("DATE({$keluar}) >= ?", [$f['tgl_dari']]);
-        if (!empty($f['tgl_sampai']))           $q->whereRaw("DATE({$keluar}) <= ?", [$f['tgl_sampai']]);
+             if (!empty($f['tgl_sampai']))           $q->whereRaw("DATE({$keluar}) <= ?", [$f['tgl_sampai']]);
+
+        // filter dari menu header tabel
+        app(\App\Http\Controllers\Monitoring\MonitoringController::class)
+            ->applyHeaderFilter($q, $f);
 
         return $q;
     }
@@ -686,7 +690,7 @@ foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
         $n = 1;
 
         // semua baris, urut id; wakil grup ditentukan di columns() ($gw)
-        $this->base()->chunkById(5000, function ($rows) use ($w, $styles, $iTampil, $cGrup, &$n) {
+               $writeRows = function ($rows) use ($w, $styles, $iTampil, $cGrup, &$n) {
             foreach ($rows as $r) {
                 $n++;
                 $cells = [];
@@ -696,7 +700,17 @@ foreach (self::TUJUAN_DIKECUALIKAN as $nama) {
                 }
                 $w->addRow(new Row($cells));
             }
-        }, 'id');
+        };
+
+        $q    = $this->base();
+        $ctrl = app(\App\Http\Controllers\Monitoring\MonitoringController::class);
+
+        if ($ctrl->applyHeaderSort($q, $this->f)) {
+            // ada sort header: chunkById memaksa ORDER BY id, jadi pakai chunk() biasa
+            $q->orderBy('id')->chunk(5000, $writeRows);
+        } else {
+            $q->chunkById(5000, $writeRows, 'id');
+        }
 
         // ================= SHEET 3: DASHBOARD (chart + slicer) =================
         // Chart memakai referensi lokal sheet ini, jadi data sumbernya disalin

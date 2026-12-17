@@ -34,10 +34,10 @@
 
 
         /* Garis pemisah di kolom ke-4 (Tujuan) — kolom terakhir yang dibekukan */
-        table.dataTable.dtfc-has-left td:nth-child(4).dtfc-fixed-left,
-        table.dataTable.dtfc-has-left th:nth-child(4).dtfc-fixed-left {
-            box-shadow: 3px 0 5px -2px rgba(0, 0, 0, 0.15);
-        }
+      table.dataTable.dtfc-has-left td:nth-child(5).dtfc-fixed-left,
+table.dataTable.dtfc-has-left th:nth-child(5).dtfc-fixed-left {
+    box-shadow: 3px 0 5px -2px rgba(0, 0, 0, 0.15);
+}
 
         * {
             margin: 0;
@@ -301,6 +301,21 @@
             font-weight: 600;
             color: #0284c7;
         }
+        /* semua header tabel: rata tengah (horizontal + vertikal), termasuk yang membungkus ke beberapa baris */
+table.dataTable thead th,
+table.dataTable thead td,
+.dataTables_scrollHead table.dataTable thead th,
+.dataTables_scrollHead table.dataTable thead td,
+.dtfc-fixed-left thead th {
+    text-align: center !important;
+    vertical-align: middle !important;
+}
+
+/* DataTables menambah padding kanan buat ikon sort; di tabel ini sorting mati, jadi buang supaya benar-benar di tengah */
+table.dataTable thead th {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+}
 
         /* ============================================================
          * TOMBOL SAVE ALL — badge jumlah baris belum tersimpan
@@ -425,9 +440,8 @@
 
         <div class="row mb-3">
             <div class="col-md-3">
-                <label class="form-label fw-bold">Filter data Import</label>
-                <input type="date" id="filterCreateTgl" class="form-control">
-            </div>
+<label class="form-label fw-bold">Filter Tanggal Shipment</label>
+<input type="date" id="filterCreateTgl" class="form-control">            </div>
 
             <div class="modal fade" id="addModal" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-xl modal-dialog-centered">
@@ -574,8 +588,10 @@
                     <table id="tablePlanner" class="display nowrap table table-hover" style="width:100%">
                         <thead>
                             <tr>
-                                <th class="th-default">Tanggal Import</th>
+                                <th class="th-default">Tanggal Shipment</th>
                                 <th class="th-oren">Nama Planner</th>
+                                <th class="th-oren">Lead Time</th>
+
                                 <th class="th-oren">No Shipment</th>
                                 <th class="th-default">Tujuan</th>
                                 <th class="th-edit">Tanggal Terima Dari Admin</th>
@@ -595,7 +611,6 @@
                                 <th class="th-oren">Dist Channel</th>
                                 <th class="th-oren">Kategori Ekspedisi</th>
                                 <th class="th-oren">Ekspedisi</th>
-                                <th class="th-oren">Lead Time</th>
                                 <th class="th-oren">Mobil</th>
                                 <th class="th-oren">Nama Driver</th>
                                 <th class="th-oren">No Pol</th>
@@ -969,7 +984,7 @@
                     scrollX: true,
                     scrollCollapse: true, // ⬅️ BARU
                     fixedColumns: { // ⬅️ BARU — freeze 4 kolom pertama
-                        left: 4
+                        left: 5
                     },
                     pageLength: 10,
                     lengthMenu: [10, 25, 50, 100, 250],
@@ -982,7 +997,7 @@
                             d._token = "{{ csrf_token() }}";
                             d.planner_filter = plannerFilter;
                             d.area_filter = areaFilter;
-                            d.create_tgl_filter = createTglFilter;
+                            d.date = createTglFilter;        
                         }
                     },
                     columnDefs: [{

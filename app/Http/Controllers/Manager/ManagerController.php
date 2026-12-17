@@ -1759,8 +1759,9 @@ class ManagerController extends Controller
      * ========================================================================= */
     public function dataLogistikPasuruan()
     {
-        $planners = $this->cachedListPasuruanManager('planner_pasuruan');
-        $areas    = $this->cachedListPasuruanManager('area_pasuruan');
+  $planners = $this->cachedListPasuruanManager('planner_pasuruan');
+$areas    = $this->cachedListPasuruanManager('area_pasuruan');
+$distChannels = $this->cachedListPasuruanManager('dist_channel_pasuruan');   
 
         $periodeList = Cache::remember('manager_pasuruan_list_periode', 3600, function () {
             return $this->tabelPas('logistik_pengiriman_pasuruan')
@@ -1780,10 +1781,10 @@ class ManagerController extends Controller
         $query = $this->modelPas();
 
         // filter dari link dashboard (referer) sebagai dasar, filter dropdown di halaman menimpanya
-        $own = array_filter(
-            $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area']),
-            fn($v) => $v !== null && $v !== '' && $v !== []
-        );
+      $own = array_filter(
+    $request->only(['tgl_basis', 'periode', 'date_from', 'date_to', 'month', 'year', 'area', 'dist_channel']),   // ⬅️ tambah dist_channel
+    fn($v) => $v !== null && $v !== '' && $v !== []
+);
         $merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
         $this->applyFilterPasuruan($query, $merged);
 

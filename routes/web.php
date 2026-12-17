@@ -98,6 +98,8 @@ Route::get('/logistik/export', [LogistikController::class, 'export'])
     ->name('logistik.export');
 Route::get('/dashboard', [LogistikController::class, 'dashboard']);
 Route::get('/logistik', [LogistikController::class, 'index']);
+Route::get('/logistik/trend', [LogistikController::class, 'trendBulanan'])->name('logistik.trend');
+Route::get('/logistik/kpi', [LogistikController::class, 'kpiCards'])->name('logistik.kpi');
 Route::get('/datalogistik', [LogistikController::class, 'dataLogistik']);
 Route::get('/datalogistik', [LogistikController::class, 'dataLogistik'])->name('logistik.page');
 
@@ -280,6 +282,10 @@ Route::prefix('monitoring')->group(function () {
 
     Route::get('/dashboard', [MonitoringController::class, 'dashboard'])
         ->name('monitoring.dashboard');
+        Route::get('/alert-detail', [MonitoringController::class, 'alertDetail'])
+    ->name('monitoring.alertDetail');
+    Route::get('/alert-detail/export', [MonitoringController::class, 'alertDetailExport'])
+    ->name('monitoring.alertDetail.export');
 
     // ================= SLA ==========
     // ... lanjutan route SLA kamu di bawah
@@ -1138,6 +1144,14 @@ Route::prefix('kota-import')->name('kota.import.')->group(function () {
     Route::post('/update-alasan-pending', [KotaImportController::class, 'importAlasanPending'])->name('update.alasan.pending');
 });
 Route::middleware(['auth', 'role:principle,developer'])->prefix('principle')->name('principle.')->group(function () {
+    // ===== halaman input (taruh SEBELUM route '/{id}') =====
+    Route::get('/input',          [LogistikPrincipleController::class, 'inputIndex'])->name('input');
+    Route::post('/input/ajax',    [LogistikPrincipleController::class, 'inputAjax'])->name('input.ajax');
+    Route::get('/input/options',  [LogistikPrincipleController::class, 'inputOptions'])->name('input.options');
+    Route::post('/input/save',    [LogistikPrincipleController::class, 'inputSave'])->name('input.save');
+    Route::post('/input/delete',  [LogistikPrincipleController::class, 'inputDelete'])->name('input.delete');
+
+    // ===== yang sudah ada =====
     Route::get('/',               [LogistikPrincipleController::class, 'index'])->name('index');
     Route::get('/dashboard',      [LogistikPrincipleController::class, 'dashboard'])->name('dashboard');
     Route::get('/dashboard/data', [LogistikPrincipleController::class, 'dashboardData'])->name('dashboard.data');
@@ -1145,10 +1159,9 @@ Route::middleware(['auth', 'role:principle,developer'])->prefix('principle')->na
     Route::post('/import',        [LogistikPrincipleController::class, 'import'])->name('import');
     Route::post('/',              [LogistikPrincipleController::class, 'store'])->name('store');
     Route::put('/{id}',           [LogistikPrincipleController::class, 'update'])->name('update');
-    Route::get('/filter-values', [LogistikPrincipleController::class, 'filterValues'])->name('filter.values');
+    Route::get('/filter-values',  [LogistikPrincipleController::class, 'filterValues'])->name('filter.values');
     Route::delete('/{id}',        [LogistikPrincipleController::class, 'destroy'])->name('destroy');
 });
-
 
 Route::get('/logistik/cocoklogi/status', [CocoklogiController::class, 'status'])->name('cocoklogi.status');
 Route::post('/logistik/cocoklogi/preview', [CocoklogiController::class, 'preview'])->name('cocoklogi.preview');

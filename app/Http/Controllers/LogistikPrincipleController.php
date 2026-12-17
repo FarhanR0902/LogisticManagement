@@ -6,6 +6,8 @@ use App\Imports\LogistikPrincipleImport;
 use App\Models\LogistikPrinciple;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -22,6 +24,153 @@ private const FILTERABLE = [
     'ekspedisi_fix', 'kontrak_oncall', 'biaya_sewa', 'no_mobil', 'lokasi_loading',
     // 'user',  // aktifkan kalau 'user' adalah kolom asli di tabel
 ];
+
+// ===== HALAMAN INPUT (edit inline) =====
+private const EDITABLE = [
+    'tanggal_kirim', 'no_dn', 'no_pr', 'no_shipment', 'no_po_sap', 'area',
+    'nama_customer', 'jenis_armada', 'kapasitas_kendaraan', 'karakteristik_kendaraan',
+    'ekspedisi_fix', 'kontrak_oncall', 'biaya_sewa', 'no_mobil', 'lokasi_loading', 'keterangan',
+];
+
+// kolom yang punya dropdown cari
+private const OPSI = [
+    'area', 'nama_customer', 'jenis_armada', 'kapasitas_kendaraan',
+    'karakteristik_kendaraan', 'ekspedisi_fix', 'kontrak_oncall', 'lokasi_loading',
+];
+public function inputIndex()
+{
+    return view('principle.input', [
+        'areas'          => $this->daftar('area'),
+        'ekspedisis'     => $this->daftar('ekspedisi_fix'),
+        'lokasiLoadings' => $this->daftar('lokasi_loading'),
+    ]);
+}
+
+public function inputAjax(Request $request)
+{
+    $q = LogistikPrinciple::query();
+    $this->filter($q, $request);
+
+    $total = (clone $q)->count();
+
+    $cari = trim((string) $request->input('search.value'));
+    if ($cari !== '') {
+        $q->where(function ($x) use ($cari) {
+            foreach (self::KOLOM_CARI as $c) {
+                $x->orWhere($c, 'like', "%{$cari}%");
+            }
+        });
+    }
+    $filtered = $cari !== '' ? (clone $q)->count() : $total;
+
+    $start  = max(0, (int) $request->input('start', 0));
+    $length = (int) $request->input('length', 50);
+    $length = $length > 0 ? min($length, 200) : 50;
+
+    $rows = $q->orderByDesc('tanggal_kirim')->orderByDesc('id')
+        ->skip($start)->take($length)->get();
+
+    $data = $rows->map(function ($r) {
+        $d = ['id' => $r->id];
+        foreach (self::EDITABLE as $c) {
+            $d[$c] = $c === 'tanggal_kirim'
+                ? $r->tanggal_kirim?->format('Y-m-d')
+                : ($c === 'biaya_sewa' ? (int) $r->biaya_sewa : $r->{$c});
+        }
+        return $d;
+    });
+
+    return response()->json([
+        'draw'            => (int) $request->input('draw', 1),
+        'recordsTotal'    => $total,
+        'recordsFiltered' => $filtered,
+        'data'            => $data,
+    ]);
+}
+
+/** sumber dropdown cari: nilai unik dari tabel Principle sendiri */
+public function inputOptions(Request $request)
+{
+    $col = $request->query('column');
+    abort_unless(in_array($col, self::OPSI, true), 422);
+
+    $q = trim((string) $request->query('q', ''));
+
+    $vals = DB::table('logistik_principle')
+        ->whereNotNull($col)->where($col, '!=', '')
+        ->when($q !== '', fn($x) => $x->where($col, 'like', "%{$q}%"))
+        ->distinct()->orderBy($col)->limit(50)
+        ->pluck($col);
+
+    return response()->json(
+        $vals->map(fn($v) => ['id' => $v, 'text' => $v])->values()
+    );
+}
+
+/** simpan: hanya kolom yang berubah per baris */
+public function inputSave(Request $request)
+{
+    $rows   = (array) $request->input('rows', []);
+    $saved  = [];
+    $errors = [];
+
+    foreach ($rows as $id => $fields) {
+        $row = LogistikPrinciple::find($id);
+        if (!$row) {
+            $errors[$id][] = 'Data tidak ditemukan (mungkin sudah dihapus).';
+            continue;
+        }
+
+        $fields = array_intersect_key((array) $fields, array_flip(self::EDITABLE));
+        if (!$fields) continue;
+
+        $rules = array_intersect_key($this->aturan(), $fields);
+        if (isset($rules['no_dn'])) {
+            $rules['no_dn'] = ['required', 'string', 'max:30',
+                Rule::unique('logistik_principle', 'no_dn')->ignore($id)];
+        }
+
+        $v = Validator::make($fields, $rules, [
+            'no_dn.unique' => 'No DN sudah dipakai data lain.',
+        ]);
+        if ($v->fails()) {
+            $errors[$id] = $v->errors()->all();
+            continue;
+        }
+
+        if (array_key_exists('biaya_sewa', $fields)) {
+            $fields['biaya_sewa'] = (float) preg_replace('/[^0-9]/', '', (string) $fields['biaya_sewa']);
+        }
+
+        try {
+            $row->update($fields);
+            $saved[] = (int) $id;
+        } catch (\Throwable $e) {
+            report($e);
+            $errors[$id][] = 'Gagal menyimpan ke database.';
+        }
+    }
+
+    $this->forgetCache();
+
+    return response()->json(['saved' => $saved, 'errors' => $errors]);
+}
+
+public function inputDelete(Request $request)
+{
+    $ids = array_values(array_unique(array_filter(
+        array_map('intval', (array) $request->input('ids', [])),
+        fn($v) => $v > 0
+    )));
+
+    if (!$ids) return response()->json(['message' => 'Tidak ada data yang dipilih.'], 422);
+    if (count($ids) > 200) return response()->json(['message' => 'Maksimal 200 data sekali hapus.'], 422);
+
+    $n = LogistikPrinciple::whereIn('id', $ids)->delete();
+    $this->forgetCache();
+
+    return response()->json(['deleted' => $n]);
+}
 
 // helper: panggil di method ajax() sebelum count/paginate
 private function applyColumnFilters($query, Request $request)
@@ -80,14 +229,16 @@ public function filterValues(Request $request)
     {
         Cache::forget('principle_list_area');
         Cache::forget('principle_list_ekspedisi_fix');
+        Cache::forget('principle_list_lokasi_loading');
     }
-
-  private function filter($q, Request $r)
+private function filter($q, Request $r)
 {
-    if ($r->filled('area'))          $q->where('area', $r->area);
-    if ($r->filled('ekspedisi_fix')) $q->where('ekspedisi_fix', $r->ekspedisi_fix);
-    if ($r->filled('date_from'))     $q->where('tanggal_kirim', '>=', $r->date_from . ' 00:00:00');
-    if ($r->filled('date_to'))       $q->where('tanggal_kirim', '<=', $r->date_to . ' 23:59:59');
+    foreach (['area', 'ekspedisi_fix', 'lokasi_loading'] as $col) {
+        $vals = array_filter((array) $r->input($col), fn($v) => $v !== null && $v !== '');
+        if ($vals) $q->whereIn($col, $vals);
+    }
+    if ($r->filled('date_from')) $q->where('tanggal_kirim', '>=', $r->date_from . ' 00:00:00');
+    if ($r->filled('date_to'))   $q->where('tanggal_kirim', '<=', $r->date_to . ' 23:59:59');
     return $q;
 }
 
@@ -313,7 +464,6 @@ return back()->with('success', $msg);
             ->limit($limit)
             ->get();
     }
-
     public function dashboardData(Request $r)
     {
         // normalisasi "On Call" / "Oncall" / "ON CALL" -> oncall
@@ -321,13 +471,15 @@ return back()->with('success', $msg);
         $isKontrak = "LOWER(kontrak_oncall) = 'kontrak'";
 
         $ringkas = $this->dashQuery($r)->selectRaw("
-            COUNT(*)                                   as total,
-            COUNT(DISTINCT nama_customer)              as customer,
-            COUNT(DISTINCT ekspedisi_fix)              as ekspedisi,
+            COUNT(*)                      as total,
+            COUNT(DISTINCT nama_customer) as customer,
+            COUNT(DISTINCT ekspedisi_fix) as ekspedisi,
             SUM(CASE WHEN {$isKontrak} THEN 1 ELSE 0 END) as kontrak,
-            SUM(CASE WHEN {$isOncall}  THEN 1 ELSE 0 END) as oncall,
+            SUM(CASE WHEN {$isOncall} THEN 1 ELSE 0 END) as oncall,
             COALESCE(SUM(CASE WHEN {$isOncall} THEN biaya_sewa ELSE 0 END), 0) as biaya_oncall,
-            COALESCE(AVG(CASE WHEN {$isKontrak} THEN biaya_sewa END), 0)       as tarif_kontrak
+            COALESCE(AVG(CASE WHEN {$isKontrak} THEN biaya_sewa END), 0) as tarif_kontrak,
+            COALESCE(SUM(biaya_sewa), 0) as biaya_total,
+            COALESCE(SUM(CASE WHEN {$isKontrak} THEN biaya_sewa ELSE 0 END), 0) as biaya_kontrak
         ")->first();
 
         $tren = $this->dashQuery($r)
@@ -340,8 +492,9 @@ return back()->with('success', $msg);
                 COALESCE(NULLIF(ekspedisi_fix, ''), '-') as nama,
                 COUNT(*) as total,
                 SUM(CASE WHEN {$isKontrak} THEN 1 ELSE 0 END) as kontrak,
-                SUM(CASE WHEN {$isOncall}  THEN 1 ELSE 0 END) as oncall,
-                COALESCE(SUM(CASE WHEN {$isOncall} THEN biaya_sewa ELSE 0 END), 0) as biaya_oncall
+                SUM(CASE WHEN {$isOncall} THEN 1 ELSE 0 END) as oncall,
+                COALESCE(SUM(CASE WHEN {$isOncall} THEN biaya_sewa ELSE 0 END), 0) as biaya_oncall,
+                COALESCE(SUM(biaya_sewa), 0) as biaya_total
             ")
             ->groupBy('nama')->orderByDesc('total')->limit(15)->get();
 

@@ -855,6 +855,17 @@
             margin: 0;
         }
 
+        /* semua header tabel rata tengah (horizontal + vertikal) */
+#tableLogistik thead th,
+.dataTables_scrollHead #tableLogistik thead th,
+.dataTables_scrollHead table.dataTable thead th,
+.dataTables_scrollHead table.dataTable thead td {
+    text-align: center !important;
+    vertical-align: middle !important;
+    /* kiri = kanan, supaya teks benar-benar di tengah walau ada ikon sort */
+    padding-left: 26px !important;
+    padding-right: 26px !important;
+}
         @media (max-width: 1100px) {
             .tools-grid {
                 grid-template-columns: 1fr;
@@ -1712,6 +1723,12 @@
                         </div>
                     </div>
                 </div>
+                <select id="filterDistChannel" name="dist_channel">
+    <option value="">Semua Dist Channel</option>
+    @foreach($distChannels as $dc)
+        <option value="{{ $dc }}">{{ $dc }}</option>
+    @endforeach
+</select>   
 
                 <select id="filterTglBasis">
                     <option value="periode_shipment_pasuruan">Periode Shipment</option>
@@ -1973,6 +1990,11 @@
                 order: [
                     [0, 'desc']
                 ],
+                    columnDefs: [
+        { targets: '_all', orderable: false },
+        { targets: [0, 1, 2, 3, 4, 7, 8, 9, 11, 12, 13, 14, 32, 33, 34, 35, 36, 37], orderable: true }
+    ],
+
 
                 ajax: {
                     url: "{{ route('pasuruan.dataLogistikAjax') }}",
@@ -1986,7 +2008,7 @@
                         d.date_to = $('#filterDateTo').val();
                         d.month = $('#filterMonth').val();
                         d.year = $('#filterYear').val();
-                        d.dist_channel = initial.dist_channel || '';
+                       d.dist_channel = $('#filterDistChannel').val();
                         d.pulau = initial.pulau || '';
                     }
                 },
@@ -2224,7 +2246,7 @@
                 add('month', $('#filterMonth').val());
                 add('year', $('#filterYear').val());
                 add('search', table.search());
-                add('dist_channel', initial.dist_channel);
+            add('dist_channel', $('#filterDistChannel').val());
                 add('pulau', initial.pulau);
                 return p;
             }
@@ -2249,7 +2271,7 @@
                 updateFilterInfoBadge();
             });
 
-            $('#filterPlanner, #filterPeriode, #filterDateFrom, #filterDateTo, #filterMonth, #filterYear')
+            $('#filterDistChannel, #filterPeriode, #filterDateFrom, #filterDateTo, #filterMonth, #filterYear')
                 .on('change', function() {
                     table.ajax.reload();
                     updateFilterInfoBadge();

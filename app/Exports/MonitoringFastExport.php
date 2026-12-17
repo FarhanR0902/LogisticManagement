@@ -10,17 +10,15 @@ use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
-/**
- * Export monitoring paling ringan: stream langsung ke browser, tanpa rumus / tabel / chart / slicer.
- * Sheet Ringkasan dihitung di SQL (per PIC), sheet Data = semua baris, tanpa kolom bantu (Rk ...).
- */
 class MonitoringFastExport
 {
     private int $chunk = 5000;
     private MonitoringSlicerExport $x;
+    private array $filters;
 
     public function __construct(array $filters = [])
     {
+        $this->filters = $filters;
         $this->x = new MonitoringSlicerExport($filters);
     }
 
@@ -40,7 +38,6 @@ class MonitoringFastExport
 
     private function write(string $target): void
     {
-        // kolom yang ditampilkan = semua kecuali kolom bantu "Rk ..."
         $all   = $this->x->headings();
         $keep  = array_keys(array_filter($all, fn($h) => !str_starts_with($h, 'Rk ')));
         $heads = array_values(array_intersect_key($all, array_flip($keep)));
@@ -53,7 +50,7 @@ class MonitoringFastExport
 
         $hStyle = (new Style())->withFontBold(true)->withFontColor(Color::WHITE)->withBackgroundColor('0284C7');
 
-        // ===== sheet 1: Ringkasan per PIC (angka dari SQL, per shipment + tujuan) =====
+        // ===== sheet 1: Ringkasan per PIC =====
         $writer->getCurrentSheet()->setName('Ringkasan');
         $writer->addRow(new Row(array_map(
             fn($h) => Cell::fromValue($h, $hStyle),
@@ -83,19 +80,18 @@ class MonitoringFastExport
             ]));
         }
 
-        // ===== sheet 2: Data (streaming per chunk) =====
+        // ===== sheet 2: Data =====
         $writer->addNewSheetAndMakeItCurrent();
         $writer->getCurrentSheet()->setName('Data');
         $writer->addRow(new Row(array_map(fn($h) => Cell::fromValue($h, $hStyle), $heads)));
 
-        // kolom tampilan ada di depan, jadi indeks kolom Excel = indeks array
         $styles = [];
         foreach ($this->x->columnFormats() as $letter => $fmt) {
             $i = Coordinate::columnIndexFromString($letter) - 1;
             if (in_array($i, $keep, true)) $styles[$i] = (new Style())->withFormat($fmt);
         }
 
-        $this->x->base()->chunkById($this->chunk, function ($rows) use ($writer, $styles, $keep) {
+        $writeRows = function ($rows) use ($writer, $styles, $keep) {
             foreach ($rows as $r) {
                 $vals  = $this->x->map($r);
                 $cells = [];
@@ -104,7 +100,17 @@ class MonitoringFastExport
                 }
                 $writer->addRow(new Row($cells));
             }
-        }, 'id');
+        };
+
+        $q    = $this->x->base();
+        $ctrl = app(\App\Http\Controllers\Monitoring\MonitoringController::class);
+
+        if ($ctrl->applyHeaderSort($q, $this->filters)) {
+            // ada sort header: chunk() biasa, id sebagai pembeda supaya urutan stabil
+            $q->orderBy('id')->chunk($this->chunk, $writeRows);
+        } else {
+            $q->chunkById($this->chunk, $writeRows, 'id');
+        }
 
         $writer->close();
     }

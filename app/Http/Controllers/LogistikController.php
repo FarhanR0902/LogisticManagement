@@ -238,6 +238,11 @@ class LogistikController extends Controller
     {
         return auth()->check() && auth()->user()->role === 'sales';
     }
+    private function isSpvPlanner(): bool
+{
+    $role = strtolower((string) optional(auth()->user())->role);
+    return preg_replace('/[^a-z]/', '', $role) === 'spvplanner';
+}
 
     private function filterPeriodeSales($query)
     {
@@ -826,6 +831,7 @@ class LogistikController extends Controller
     {
         $picList  = $this->cachedList('pic_monitoring');
         $areaList = $this->cachedList('area');
+        $distChannelList = $this->cachedList('dist_channel');  
 
         $periodeList = DB::table('logistik_pengiriman')
             ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')
@@ -837,10 +843,55 @@ class LogistikController extends Controller
         if (in_array($role, ['sales', 'manager'], true)) {
             $periodeList = $periodeList->filter(fn($p) => substr($p, 3) . substr($p, 0, 2) >= '202612')->values();
         }
-
-        return view('data_logistik', compact('picList', 'areaList', 'periodeList'));
+$showTrend = $this->isSpvPlanner();
+return view('data_logistik', compact('picList', 'areaList', 'periodeList', 'distChannelList', 'showTrend'));
     }
+    /** Tren per periode shipment (12 bulan terakhir). Khusus role spvplanner. */
+public function trendBulanan(Request $request)
+{
+    abort_unless($this->isSpvPlanner(), 403);
 
+    // filter area/dist channel ikut halaman; filter tanggal sengaja tidak ikut supaya tren tetap terlihat
+    $q = $this->newQuery();
+    $this->filterByDistChannel($q);
+
+    $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
+    if (!empty($areas)) {
+        $q->whereIn('area', $areas);
+    }
+    if ($request->filled('dist_channel')) {
+        $q->where('dist_channel', $request->dist_channel);
+    }
+    $q->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '');
+
+    $c = $this->kpiConds();
+
+    $rows = $this->newQuery()
+        ->whereIn('id', $this->groupIdsQuery($q))
+        ->selectRaw("periode_shipment AS periode,
+            COUNT(*) AS total,
+            SUM(CASE WHEN {$c['ontime']} THEN 1 ELSE 0 END) AS ontime,
+            SUM(CASE WHEN {$c['delay']}  THEN 1 ELSE 0 END) AS telat")
+        ->groupBy('periode_shipment')
+        ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+        ->limit(12)
+        ->get();
+
+    $nilai = (clone $q)
+        ->selectRaw('periode_shipment AS periode, SUM(nilai_muatan) AS nilai')
+        ->groupBy('periode_shipment')
+        ->pluck('nilai', 'periode');
+
+    return response()->json(
+        $rows->reverse()->values()->map(fn($r) => [
+            'periode' => $r->periode,
+            'total'   => (int) $r->total,
+            'ontime'  => (int) $r->ontime,
+            'telat'   => (int) $r->telat,
+            'nilai'   => (float) ($nilai[$r->periode] ?? 0),
+        ])
+    );
+}
     /* =========================================================
      * DATA LOGISTIK — ENDPOINT AJAX (SERVER-SIDE PAGINATION)
      * ========================================================= */
@@ -1142,6 +1193,9 @@ class LogistikController extends Controller
         if (!empty($areas)) {
             $query->whereIn('area', $areas);
         }
+        if ($request->filled('dist_channel')) {                         // ⬅️ BARU
+    $query->where('dist_channel', $request->dist_channel);
+}
 
         $dash = $request->input('dash');
         if (!is_array($dash) || empty($dash)) {
@@ -1172,15 +1226,66 @@ class LogistikController extends Controller
         ) {
             unset($dash['tgl_basis'], $dash['date_from'], $dash['date_to'], $dash['month'], $dash['year']);
         }
-        if (!empty($areas)) {
-            unset($dash['area']);
-        }
-        if (!empty($dash)) {
-            $this->applyDashboardFilter($query, $dash);
-        }
+       if (!empty($areas)) {
+    unset($dash['area']);
+}
+if ($request->filled('dist_channel')) {                         // ⬅️ BARU
+    unset($dash['dist_channel']);
+}
 
         return $query;
     }
+private function kpiConds(): array
+{
+    $e = fn($c) => "NULLIF(TRIM(`{$c}`), '') IS NULL";
+    $f = fn($c) => "NULLIF(TRIM(`{$c}`), '') IS NOT NULL";
+
+    return [
+        'ontime'          => "UPPER(TRIM(sla_tiba)) = 'ON TIME' AND UPPER(TRIM(sla_bongkar)) = 'ON TIME'",
+        'delay'           => "(UPPER(TRIM(sla_tiba)) = 'DELAY' OR UPPER(TRIM(sla_bongkar)) = 'DELAY')",
+        'jalan'           => $e('tanggal_tiba'),
+        'pending_bongkar' => $f('tanggal_tiba') . ' AND ' . $e('tanggal_bongkar'),
+        'belum_unit'      => '(' . $e('rencana_kirim') . ' OR ' . $e('tanggal_dpt_unit') . ')',
+    ];
+}
+
+/** Filter tabel saat kartu KPI diklik (?kpi=delay dst) */
+private function applyKpi($query, $key)
+{
+    $conds = $this->kpiConds();
+
+    if ($key && isset($conds[$key])) {
+        $query->whereRaw('(' . $conds[$key] . ')');
+    }
+
+    return $query;
+}
+
+/** Endpoint angka kartu KPI. Filter sama persis dengan tabel; hitungan per shipment+tujuan (sama seperti tabel). */
+public function kpiCards(Request $request)
+{
+    $query = $this->baseFilteredQuery($request);
+
+    $sel = [];
+    foreach ($this->kpiConds() as $k => $sql) {
+        $sel[] = "COALESCE(SUM(CASE WHEN {$sql} THEN 1 ELSE 0 END), 0) AS {$k}";
+    }
+
+    $row = $this->newQuery()
+        ->whereIn('id', $this->groupIdsQuery($query))
+        ->selectRaw('COUNT(*) AS total, ' . implode(', ', $sel))
+        ->first();
+
+    return response()->json([
+        'total'           => (int) $row->total,
+        'ontime'          => (int) $row->ontime,
+        'delay'           => (int) $row->delay,
+        'jalan'           => (int) $row->jalan,
+        'pending_bongkar' => (int) $row->pending_bongkar,
+        'belum_unit'      => (int) $row->belum_unit,
+        'nilai'           => (float) (clone $query)->sum('nilai_muatan'),
+    ]);
+}
 
     /** Search box DataTables */
     private function applySearch($query, Request $request)

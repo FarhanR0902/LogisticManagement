@@ -2040,6 +2040,11 @@ $this->hitungEstimasiShipments($shipments);   // BARU
      *  - no_shipment diawali 42000 -> pic_monitoring = 'Dani'
      *  - no_shipment diawali 45000 -> pic_monitoring = planner
      */
+      /**
+     * Aturan khusus area JABODEBEK / JABODETABEK:
+     *  - no_shipment diawali 42000 -> pic_monitoring = 'Dani'
+     *  - no_shipment diawali 45    -> pic_monitoring = 'Aldi'
+     */
     private function applyJabodetabekPicRule(array $shipments): void
     {
         if (!isset($this->dbColumns['pic_monitoring'])) return;
@@ -2052,21 +2057,18 @@ $this->hitungEstimasiShipments($shipments);   // BARU
                 UPDATE logistik_pengiriman
                 SET pic_monitoring = 'Dani'
                 WHERE no_shipment IN ($in)
-                  AND UPPER(TRIM(area)) = 'JABODETABEK'
+                  AND UPPER(TRIM(area)) IN ('JABODEBEK','JABODETABEK')
                   AND no_shipment LIKE '42000%'
             ", $chunk);
 
-            // 45000xxxxx -> sama dengan planner (hanya kalau planner terisi)
-            if (isset($this->dbColumns['planner'])) {
-                DB::update("
-                    UPDATE logistik_pengiriman
-                    SET pic_monitoring = TRIM(planner)
-                    WHERE no_shipment IN ($in)
-                      AND UPPER(TRIM(area)) = 'JABODETABEK'
-                      AND no_shipment LIKE '45000%'
-                      AND NULLIF(TRIM(planner), '') IS NOT NULL
-                ", $chunk);
-            }
+            // 45xxxxxxxx -> Aldi
+            DB::update("
+                UPDATE logistik_pengiriman
+                SET pic_monitoring = 'Aldi'
+                WHERE no_shipment IN ($in)
+                  AND UPPER(TRIM(area)) IN ('JABODEBEK','JABODETABEK')
+                  AND no_shipment LIKE '45%'
+            ", $chunk);
         }
     }
 

@@ -7,7 +7,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DATA PLANNER</title>
-
+    <link rel="stylesheet" href="https://cdn.datatables.net/fixedcolumns/4.3.0/css/fixedColumns.dataTables.min.css">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
@@ -486,6 +486,64 @@
         #tablePlannerWrap {
             position: relative;
         }
+
+        #tablePlanner tbody td.dtfc-fixed-left {
+            background-color: #fff !important;
+            background-clip: padding-box;
+            box-shadow: none !important;
+            z-index: 2;
+        }
+
+        #tablePlanner thead th.dtfc-fixed-left {
+            z-index: 5;
+        }
+
+        #tablePlanner tbody tr:hover td.dtfc-fixed-left {
+            background-color: #f1f5f9 !important;
+        }
+
+        #tablePlanner tbody tr.highlight-row td.dtfc-fixed-left {
+            background-color: #fde68a !important;
+        }
+
+        #tablePlanner tbody td.dtfc-fixed-left:nth-child(5),
+        #tablePlanner thead th.dtfc-fixed-left:nth-child(5) {
+            border-right: 2px solid #94a3b8 !important;
+        }
+
+        #tablePlanner .dtfc-fixed-left input {
+            width: 100% !important;
+        }
+
+        /* lebar kolom tidak boleh ikut isi */
+        #tablePlanner,
+        .dataTables_scrollHeadInner table {
+            table-layout: fixed !important;
+        }
+
+        #tablePlanner td,
+        #tablePlanner th {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* input di 5 kolom beku mengikuti lebar kolom */
+        #tablePlanner td.dtfc-fixed-left input:not([type=hidden]),
+        #tablePlanner td.dtfc-fixed-left select {
+            width: 100% !important;
+            min-width: 0 !important;
+        }
+        #tablePlanner input.fp-alt { width: 165px; }
+        #tablePlanner tbody tr.row-locked td {
+    background-color: #e2e8f0 !important;
+}
+#tablePlanner tbody tr.row-locked input,
+#tablePlanner tbody tr.row-locked select {
+    background-color: #cbd5e1 !important;
+    border: 1px dashed #64748b !important;
+    color: #475569 !important;
+    cursor: not-allowed;
+}
     </style>
 </head>
 
@@ -495,21 +553,22 @@
 
     <div class="container-fluid-custom">
 
-        <div class="page-header">
-            <div class="title">
-                Data Planner
-                <span class="badge bg-primary ms-2" style="font-size:13px;">
-                    {{ $periode === '__KOSONG__' ? 'Periode kosong' : $periode }}
-                </span>
-                <a href="{{ route('planner.periode') }}" class="btn btn-sm btn-outline-secondary ms-2">Ganti Periode</a>
-            </div>
+    <div class="page-header">
+    <div class="title">
+        Data Planner
+        <span class="badge bg-primary ms-2" style="font-size:13px;">
+            {{ $periode === '__KOSONG__' ? 'Periode kosong' : $periode }}
+        </span>
+        <a href="{{ route('planner.periode') }}" class="btn btn-sm btn-outline-secondary ms-2">Ganti Periode</a>
+        <span id="lockStatus" class="badge gray ms-2" style="font-size:13px;">Kunci: ...</span>
+    </div>
 
             <div class="d-flex align-items-center gap-2">
                 <a href="#" id="btnExport" class="btn btn-success">Export</a>
                 <button type="button" id="btnDelSelected" class="btn btn-danger d-none"
-    style="border-radius:8px; padding:10px 16px;">
-    <i class="fa-solid fa-trash"></i> Hapus Terpilih (<span class="n">0</span>)
-</button>
+                    style="border-radius:8px; padding:10px 16px;">
+                    <i class="fa-solid fa-trash"></i> Hapus Terpilih (<span class="n">0</span>)
+                </button>
                 <button type="button" id="btnSaveAll"
                     class="btn btn-primary d-flex align-items-center gap-2"
                     style="background:#0284c7; border:none; border-radius:8px; padding:10px 16px;">
@@ -762,10 +821,14 @@
                     <table id="tablePlanner" class="display nowrap table table-hover" style="width:100%">
                         <thead>
                             <tr>
-                                <th class="th-default">Tanggal Import</th>
-                                <th class="th-oren">Nama Planner</th>
-                                <th class="th-oren">No Shipment</th>
                                 <th class="th-oren">Tanggal Shipment</th>
+
+                                <th class="th-oren">Nama Planner</th>
+                                <th class="th-oren">Lead Time</th>
+
+                                <th class="th-oren">No Shipment</th>
+                                <th class="th-default">Tujuan</th>
+
                                 <th class="th-edit">Tanggal Terima Dari Admin</th>
                                 <th class="th-edit">Rencana Kirim</th>
                                 <th class="th-edit">Tanggal Dapat Unit</th>
@@ -795,7 +858,7 @@
                                 <th class="th-edit">Tanggal Keluar <span style="color:#059669;font-weight:900;">Fifatex</span></th>
                                 <th class="th-edit">Reason <span style="color:#059669;font-weight:900;">Fifatex</span></th>
 
-                                <th class="th-default">Tujuan</th>
+
                                 <th class="th-default">Route</th>
                                 <th class="th-default">Pulau</th>
                                 <th class="th-default">Area</th>
@@ -803,7 +866,6 @@
                                 <th class="th-oren">Dist Channel</th>
                                 <th class="th-oren">Kategori Ekspedisi</th>
                                 <th class="th-oren">Ekspedisi</th>
-                                <th class="th-oren">Lead Time</th>
                                 <th class="th-oren">Nama Driver</th>
                                 <th class="th-oren">No Pol</th>
                                 <th class="th-oren">Mobil</th>
@@ -848,9 +910,10 @@
 
                                 <th class="th-default">Shipping Point</th>
                                 <th class="th-system">Kelengkapan Data</th>
-                             <th class="th-default" style="min-width:130px;">
-    <input type="checkbox" class="chk-all form-check-input" title="Pilih semua di halaman ini"> Hapus
-</th>
+                                <th class="th-default">Tanggal Import</th>
+                                <th class="th-default" style="min-width:130px;">
+                                    <input type="checkbox" class="chk-all form-check-input" title="Pilih semua di halaman ini"> Hapus
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -868,6 +931,7 @@
     <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/fixedcolumns/4.3.0/js/dataTables.fixedColumns.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -980,6 +1044,110 @@
             function esc(s) {
                 return $('<div>').text(s == null ? '' : s).html();
             }
+            // ===== INPUT TANGGAL BEBAS KETIK (ddmmyyyy, 11-12-2026, 11 des 2026, 2026-12-11) =====
+const NAMA_BULAN = {
+    januari: 1, jan: 1, februari: 2, pebruari: 2, feb: 2, maret: 3, mar: 3, april: 4, apr: 4,
+    mei: 5, juni: 6, jun: 6, juli: 7, jul: 7, agustus: 8, agu: 8, agt: 8, september: 9, sep: 9, sept: 9,
+    oktober: 10, okt: 10, november: 11, nov: 11, desember: 12, des: 12
+};
+
+function parseTypedDate(str) {
+    if (!str) return null;
+    str = String(str).trim().toLowerCase();
+    let d, m, y, mt;
+
+    if ((mt = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(str))) {
+        y = +mt[1]; m = +mt[2]; d = +mt[3];
+    } else if ((mt = /^(\d{1,2})[\s\-\/.,]*([a-z]+)[\s\-\/.,]*(\d{2}|\d{4})$/.exec(str))) {
+        d = +mt[1]; m = NAMA_BULAN[mt[2]]; y = +mt[3];
+        if (!m) return null;
+    } else if ((mt = /^(\d{1,2})[\s\-\/.](\d{1,2})[\s\-\/.](\d{2}|\d{4})$/.exec(str))) {
+        d = +mt[1]; m = +mt[2]; y = +mt[3];
+    } else if (/^\d{8}$/.test(str) || /^\d{6}$/.test(str)) {
+        d = +str.slice(0, 2); m = +str.slice(2, 4); y = +str.slice(4);
+    } else {
+        return null;
+    }
+    if (y < 100) y += 2000;
+    const dt = new Date(y, m - 1, d);
+    return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+}
+
+function iso2disp(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '');
+    return m ? m[3] + '-' + m[2] + '-' + m[1] : '';
+}
+
+function warnaTanggal($v, iso) {
+    $v.toggleClass('input-filled', !!iso).toggleClass('input-empty', !iso);
+}
+
+// input date asli -> disembunyikan (tetap pegang name + nilai Y-m-d), diganti kolom teks
+function bungkusTanggal(scope, pakaiWarna) {
+    $(scope).find('input[type="date"]').each(function() {
+        const $h = $(this);
+        const $v = $('<input type="text" class="fp-alt" autocomplete="off" inputmode="numeric" placeholder="ddmmyyyy">')
+            .val(iso2disp(this.value))
+            .prop('disabled', this.disabled);
+        if ($h.hasClass('form-control')) $v.addClass('form-control');
+        $h.attr('type', 'hidden').addClass('fp-date').after($v);
+        if (pakaiWarna) warnaTanggal($v, this.value);
+    });
+}
+
+// kalender dibuat saat pertama kali kolom diklik / difokus
+function aktifkanPickerTanggal(el) {
+    if (el._flatpickr) return;
+    const h = $(el).prev('input.fp-date')[0];
+
+    const fp = flatpickr(el, {
+        dateFormat: 'd-m-Y',
+        allowInput: true,
+        disableMobile: true,
+        parseDate: function(s) { return parseTypedDate(s); },
+        onChange: function(sel) {
+            const iso = sel.length ? fp.formatDate(sel[0], 'Y-m-d') : '';
+            const y = sel.length ? sel[0].getFullYear() : 0;
+
+            if (iso && (y < 2020 || y > 2100)) {
+                popupGagal('Tanggal tidak valid', ['Tahun "' + y + '" tidak masuk akal. Contoh: 11-12-2026.'], 'warning');
+                fp.clear();
+                return;
+            }
+            if (h.value === iso) return;
+            h.value = iso;
+            if ($(el).closest('#tablePlanner').length) warnaTanggal($(el), iso);
+            $(h).trigger('change');   // memicu dirty + hitung ulang Lama/Status/SLA
+        }
+    });
+    fp.open();
+}
+
+$(document).on('focusin', 'input.fp-alt', function() {
+    aktifkanPickerTanggal(this);
+});
+// tanggal yang diketik manual langsung dipindah ke input tersembunyi
+$(document).on('change', '#tablePlanner input.fp-alt', function() {
+    const $alt = $(this);
+    const $asli = $alt.prev('input.fp-date');
+    const teks = $alt.val().trim();
+    const tgl = teks ? parseTypedDate(teks) : null;
+
+    if (teks && (!tgl || tgl.getFullYear() < 2020 || tgl.getFullYear() > 2100)) {
+        popupGagal('Tanggal tidak valid', ['"' + teks + '" tidak dikenali. Contoh: 14-12-2026.'], 'warning');
+        $alt.val(iso2disp($asli.val()));
+        return;
+    }
+
+    const dua = n => String(n).padStart(2, '0');
+    const iso = tgl ? tgl.getFullYear() + '-' + dua(tgl.getMonth() + 1) + '-' + dua(tgl.getDate()) : '';
+
+    $alt.val(iso2disp(iso));
+    if ($asli.val() !== iso) $asli.val(iso).trigger('change');
+    warnaTanggal($alt, iso);
+});
+
+bungkusTanggal('#addModal', false);   // input tanggal di modal Add New Shipment juga
 
             // ========================================================
             // HELPER RUPIAH
@@ -1107,57 +1275,97 @@
             // ========================================================
             // INIT DATATABLES - SERVER SIDE
             // ========================================================
-            var table = $('#tablePlanner').DataTable({
-                serverSide: true,
-                processing: true,
-                scrollX: true,
-                scrollY: 'calc(100vh - 220px)',
-                scrollCollapse: true,
-                autoWidth: false,
-                pageLength: 50,
-                lengthMenu: [25, 50, 100, 200],
-                searchDelay: 600,
-                ajax: {
-                    url: "{{ route('planner.data.ajax') }}",
-                    type: 'POST',
-                    data: function(d) {
-                        d.planner_filter = plannerFilter;
-                        d.area_filter = areaFilter;
-                        d.dist_channel_filter = distChannelFilter;
-                        d.tanggal_shipment_filter = createTglFilter;
-                        d.periode = periodeAktif;
-                        d._token = '{{ csrf_token() }}';
-                    },
-                    beforeSend: function() {
-                        $('#dtLoadingOverlay').css('display', 'flex');
-                    },
-                    complete: function() {
-                        $('#dtLoadingOverlay').hide();
-                    }
-                },
-         columnDefs: [{
-        className: "dt-center",
-        targets: [0, 1, 2, 3, 39, 49, 51, 53, 55, 57, 58, 60, 61, 63, 64, 66, 67, 69, 70, 72]
+
+            const blokGudang = [195, 195, 195, 180];
+            const slaGudang = [160, 110, 130];
+            const COL_W = [].concat(
+                [110, 125, 80, 120, 250],
+                [195, 195, 195],
+                blokGudang, blokGudang, blokGudang, blokGudang, blokGudang,
+                [180, 150, 150, 150, 180, 180, 180, 160, 130, 180],
+                [100, 160, 160, 110, 110, 110],
+                [130, 130, 110, 110, 160, 180, 160, 180],
+                [130, 170, 140],
+                slaGudang, slaGudang, slaGudang, slaGudang, slaGudang,
+                [140, 220, 140, 130] // Shipping Point, Kelengkapan, Tanggal Import, Hapus{ className: "dt-cente
+            );
+          let dirtyRows = new Set(); // dipindah ke sini karena dipakai drawCallback
+
+var table = $('#tablePlanner').DataTable({
+    serverSide: true,
+    processing: true,
+    ordering: false, // urutan diatur server, klik header hanya membuang isian
+    scrollX: true,
+    scrollY: 'calc(100vh - 220px)',
+    scrollCollapse: true,
+    autoWidth: false,
+    pageLength: 50,
+    lengthMenu: [25, 50, 100, 200],
+    searchDelay: 600,
+    ajax: {
+        url: "{{ route('planner.data.ajax') }}",
+        type: 'POST',
+        data: function(d) {
+            d.planner_filter = plannerFilter;
+            d.area_filter = areaFilter;
+            d.dist_channel_filter = distChannelFilter;
+            d.tanggal_shipment_filter = createTglFilter;
+            d.periode = periodeAktif;
+            d._token = '{{ csrf_token() }}';
+        },
+        beforeSend: function() {
+            $('#dtLoadingOverlay').css('display', 'flex');
+        },
+        complete: function() {
+            $('#dtLoadingOverlay').hide();
+        }
     },
-    { orderable: false, targets: -1 }
-],
-                rowCallback: function(row, data, index) {
-                    let $row = $(row);
-                    let deleteLink = $row.find('a[href*="/planner/delete/"]').attr('href');
-                    let id = deleteLink ? deleteLink.split('/').pop() : null;
-                    if (id) {
-                        $row.attr('data-id', id);
-                        $row.addClass('autosave-row');
-                    }
-                },
-             drawCallback: function() {
-    jalankanMaskingRupiahModal();
-    hitungSemuaCostRatioTabel();
-    updateDateColor();
-    updateDelBtn();   // <-- tambah ini
-    this.api().columns.adjust();
-}
-            });
+    fixedColumns: {
+        left: 5
+    },
+    columnDefs: COL_W.map(function(w, i) {
+        return { targets: i, width: w + 'px' };
+    }).concat([{
+        className: "dt-center",
+        targets: [0, 1, 2, 3, 38, 48, 50, 52, 54, 56, 57, 59, 60, 62, 63, 65, 66, 68, 69, 71, 73]
+    }]),
+       rowCallback: function(row) {
+        const $row = $(row);
+        const id = $row.find('.chk-row').val();
+        if (id) $row.attr('data-id', id).addClass('autosave-row');
+        $row.toggleClass('row-locked', $row.find('[name="planner"]').prop('disabled') === true);
+    },
+    drawCallback: function() {
+        // baris baru dari server, isian yang belum di-Save sudah hilang
+        if (dirtyRows.size > 0) {
+            showToastMsgPlanner(dirtyRows.size + ' baris belum di-Save dan isiannya hilang karena tabel dimuat ulang.');
+            dirtyRows.clear();
+            updateUnsavedBadge();
+        }
+        jalankanMaskingRupiahModal();
+        hitungSemuaCostRatioTabel();
+        bungkusTanggal('#tablePlanner tbody', true);
+        updateDateColor();
+        updateDelBtn();
+        const api = this.api();
+        api.columns.adjust();
+        setTimeout(function() { api.columns.adjust(); }, 50);
+    }
+});
+
+table.on('preDraw.dt', function() {
+    $('#tablePlanner input.fp-alt').each(function() {
+        if (this._flatpickr) this._flatpickr.destroy();
+    });
+});
+
+table.on('xhr.dt', function(e, settings, json) {
+    if (!json) return;
+    $('#lockStatus')
+        .removeClass('gray red green')
+        .addClass(json.lockAktif ? 'red' : 'green')
+        .text(json.lockAktif ? '🔒 Kunci urutan AKTIF' : '🔓 Kunci urutan MATI');
+});
 
             // ========================================================
             // HITUNG CR (LIVE PREVIEW)
@@ -1447,7 +1655,7 @@
             // ==========================================================
             // DIRTY TRACKING + SAVE ALL
             // ==========================================================
-            let dirtyRows = new Set();
+            // let dirtyRows = new Set();
 
             function updateUnsavedBadge() {
                 if (dirtyRows.size > 0) {
@@ -1467,7 +1675,7 @@
             }
 
             $(document).on('change input',
-              '#tablePlanner input:not(.chk-row):not(.chk-all), #tablePlanner select, #tablePlanner textarea',
+                '#tablePlanner input:not(.chk-row):not(.chk-all), #tablePlanner select, #tablePlanner textarea',
                 function() {
                     markRowDirty($(this));
                 }
@@ -1650,20 +1858,20 @@
                             setTimeout(function() {
                                 $('.highlight-row').removeClass('highlight-row');
                             }, 8000);
-                        } else {
-                            loadAlertControl();
-                            loadImportDates(); // refresh badge kalender tanggal shipment
-                            table.ajax.reload(null, false);
-                            if (bermasalah.length === 0) {
-                                Swal.fire({
-                                    icon: 'success',
-                                    title: 'Tersimpan',
-                                    text: idsValid.length + ' baris berhasil disimpan.',
-                                    timer: 1800,
-                                    showConfirmButton: false
-                                });
-                            }
-                        }
+                     } else {
+    loadAlertControl();
+    loadImportDates();
+    if (bermasalah.length === 0) {
+        table.ajax.reload(null, false);
+        Swal.fire({
+            icon: 'success',
+            title: 'Tersimpan',
+            text: idsValid.length + ' baris berhasil disimpan.',
+            timer: 1800,
+            showConfirmButton: false
+        });
+    }
+}
                     })
                     .always(function() {
                         btn.prop('disabled', false)
@@ -1755,7 +1963,7 @@
             loadAlertControl();
 
             function showToastMsgPlanner(msg) {
-                let toast = $('<div class="toast"><strong>Perhatian</strong>' + msg + '</div>');
+          let toast = $('<div class="toast show"><strong>Perhatian</strong>' + msg + '</div>');
                 $('#toastContainer').append(toast);
                 setTimeout(function() {
                     toast.fadeOut(400, function() {
@@ -1767,19 +1975,15 @@
             // ==========================================================
             // WARNA INPUT TANGGAL (hijau = terisi, merah = kosong)
             // ==========================================================
-            function updateDateColor() {
-                $('#tablePlanner input[type="date"]').each(function() {
-                    if ($(this).val()) {
-                        $(this).removeClass('input-empty').addClass('input-filled');
-                    } else {
-                        $(this).removeClass('input-filled').addClass('input-empty');
-                    }
-                });
-            }
+       function updateDateColor() {
+    $('#tablePlanner input.fp-alt').each(function() {
+        warnaTanggal($(this), $(this).prev('input.fp-date').val());
+    });
+}
 
-            $(document).on('change', '#tablePlanner input[type="date"]', function() {
-                updateDateColor();
-            });
+$(document).on('change', '#tablePlanner input.fp-date', function() {
+    warnaTanggal($(this).next('input.fp-alt'), this.value);
+});
 
             // paste tanggal dd/mm/yyyy atau yyyy-mm-dd ke input date
             document.addEventListener('paste', function(e) {
@@ -1840,23 +2044,23 @@
             // nomor kolom (mulai dari 0): Lama, Status, SLA per gudang
             const GUDANG_COLS = [{
                     suffix: '',
-                    cols: [56, 57, 58]
+                    cols: [55, 56, 57]
                 }, // KACS
                 {
                     suffix: '_2',
-                    cols: [59, 60, 61]
+                    cols: [58, 59, 60]
                 }, // Sentul
                 {
                     suffix: '_3',
-                    cols: [62, 63, 64]
+                    cols: [61, 62, 63]
                 }, // CCIE
                 {
                     suffix: '_4',
-                    cols: [65, 66, 67]
+                    cols: [64, 65, 66]
                 }, // P5
                 {
                     suffix: '_5',
-                    cols: [68, 69, 70]
+                    cols: [67, 68, 69]
                 } // Fifatex
             ];
 
@@ -1961,79 +2165,82 @@
             }
 
             // ==========================================================
-// HAPUS (1 atau banyak): filter & halaman tetap
-// ==========================================================
-function updateDelBtn() {
-    const total = $('#tablePlanner .chk-row').length;
-    const n = $('#tablePlanner .chk-row:checked').length;
-    $('#btnDelSelected').toggleClass('d-none', n === 0).find('.n').text(n);
-    $('.chk-all').prop('checked', total > 0 && n === total);
-}
+            // HAPUS (1 atau banyak): filter & halaman tetap
+            // ==========================================================
+            function updateDelBtn() {
+                const total = $('#tablePlanner .chk-row').length;
+                const n = $('#tablePlanner .chk-row:checked').length;
+                $('#btnDelSelected').toggleClass('d-none', n === 0).find('.n').text(n);
+                $('.chk-all').prop('checked', total > 0 && n === total);
+            }
 
-$(document).on('change', '.chk-row', updateDelBtn);
-$(document).on('change', '.chk-all', function() {
-    $('#tablePlanner .chk-row').prop('checked', this.checked);
-    updateDelBtn();
-});
-
-$(document).on('click', '.btn-del-row', function(e) {
-    e.preventDefault();
-    hapusIds([$(this).data('id')]);
-});
-
-$('#btnDelSelected').on('click', function() {
-    const ids = $('#tablePlanner .chk-row:checked').map(function() {
-        return this.value;
-    }).get();
-    if (ids.length) hapusIds(ids);
-});
-
-function hapusIds(ids) {
-    Swal.fire({
-        icon: 'warning',
-        title: ids.length > 1 ? 'Hapus ' + ids.length + ' data?' : 'Hapus data ini?',
-        text: 'Semua rincian DO di shipment + tujuan ini ikut terhapus dan tidak bisa dikembalikan.',   // <-- ganti ini
-        showCancelButton: true,
-        confirmButtonText: 'Ya, hapus',
-        cancelButtonText: 'Batal',
-        confirmButtonColor: '#dc2626'
-    }).then(function(r) {
-        if (!r.isConfirmed) return;
-
-        $.ajax({
-            url: "{{ route('planner.delete.bulk') }}",
-            type: 'POST',
-            data: { _token: '{{ csrf_token() }}', ids: ids },
-            timeout: 30000
-        }).done(function(res) {
-            ids.forEach(function(id) {
-                dirtyRows.delete(Number(id));
-                dirtyRows.delete(String(id));
+            $(document).on('change', '.chk-row', updateDelBtn);
+            $(document).on('change', '.chk-all', function() {
+                $('#tablePlanner .chk-row').prop('checked', this.checked);
+                updateDelBtn();
             });
-            updateUnsavedBadge();
 
-            // reload tanpa reset: filter & halaman tetap
-            table.ajax.reload(function() {
-                const i = table.page.info();
-                if (i.page > 0 && table.rows().count() === 0) {
-                    table.page(i.pages - 1).draw('page');
-                }
-            }, false);
-            loadAlertControl();
-            loadImportDates();
-
-            Swal.fire({
-                icon: 'success',
-                title: 'Terhapus',
-                text: (res.deleted || ids.length) + ' data berhasil dihapus.',
-                timer: 1500,
-                showConfirmButton: false
+            $(document).on('click', '.btn-del-row', function(e) {
+                e.preventDefault();
+                hapusIds([$(this).data('id')]);
             });
-        }).fail(function(xhr, st) {
-            popupGagal('Gagal menghapus data', pesanXhr(xhr, st));
-        });
-    });
-}
+
+            $('#btnDelSelected').on('click', function() {
+                const ids = $('#tablePlanner .chk-row:checked').map(function() {
+                    return this.value;
+                }).get();
+                if (ids.length) hapusIds(ids);
+            });
+
+            function hapusIds(ids) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: ids.length > 1 ? 'Hapus ' + ids.length + ' data?' : 'Hapus data ini?',
+                    text: 'Semua rincian DO di shipment + tujuan ini ikut terhapus dan tidak bisa dikembalikan.', // <-- ganti ini
+                    showCancelButton: true,
+                    confirmButtonText: 'Ya, hapus',
+                    cancelButtonText: 'Batal',
+                    confirmButtonColor: '#dc2626'
+                }).then(function(r) {
+                    if (!r.isConfirmed) return;
+
+                    $.ajax({
+                        url: "{{ route('planner.delete.bulk') }}",
+                        type: 'POST',
+                        data: {
+                            _token: '{{ csrf_token() }}',
+                            ids: ids
+                        },
+                        timeout: 30000
+                    }).done(function(res) {
+                        ids.forEach(function(id) {
+                            dirtyRows.delete(Number(id));
+                            dirtyRows.delete(String(id));
+                        });
+                        updateUnsavedBadge();
+
+                        // reload tanpa reset: filter & halaman tetap
+                        table.ajax.reload(function() {
+                            const i = table.page.info();
+                            if (i.page > 0 && table.rows().count() === 0) {
+                                table.page(i.pages - 1).draw('page');
+                            }
+                        }, false);
+                        loadAlertControl();
+                        loadImportDates();
+
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Terhapus',
+                            text: (res.deleted || ids.length) + ' data berhasil dihapus.',
+                            timer: 1500,
+                            showConfirmButton: false
+                        });
+                    }).fail(function(xhr, st) {
+                        popupGagal('Gagal menghapus data', pesanXhr(xhr, st));
+                    });
+                });
+            }
 
             // ==========================================================
             // SELECT2 di modal Add New Shipment

@@ -479,6 +479,10 @@ $currentRoute = request()->route()?->getName() ?? '';
     <a href="{{ route('principle.index') }}" class="{{ request()->routeIs('principle.index') ? 'active' : '' }}">
         🚚 Logistik Principle
     </a>
+   
+    <a href="{{ route('principle.input') }}" class="{{ request()->routeIs('principle.input') ? 'active' : '' }}">
+    📝 Input Principle
+</a>
 @endif
         {{-- ================= PASURUAN ================= --}}
         @if($role === 'admin_pasuruan' || $role === 'developer')

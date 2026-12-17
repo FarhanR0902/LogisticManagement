@@ -29,7 +29,7 @@
         .spacer { flex: 1; }
 
         /* KPI */
-        .kpi { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 20px; }
+      
         .kpi .k { background: #fff; border-radius: 16px; padding: 18px 20px; box-shadow: 0 4px 20px rgba(0,0,0,.08); border-left: 5px solid var(--garis); }
         .kpi .k.utama { border-left-color: var(--hijau); }
         .kpi .k.kontrak { border-left-color: var(--biru); }
@@ -37,6 +37,10 @@
         .kpi .angka { font-size: 28px; font-weight: 700; line-height: 1.1; }
         .kpi .angka small { font-size: 14px; font-weight: 600; color: var(--abu); }
         .kpi .nama { font-size: 13px; color: var(--abu); margin-top: 6px; }
+        .kpi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-bottom: 20px; }
+.kpi .k.biaya { border-left-color: #ef4444; }
+.kpi .angka.rpval { font-size: 22px; }
+.kpi .sub { font-size: 12px; color: var(--abu); margin-top: 4px; }
 
         /* grid grafik */
         .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -61,7 +65,7 @@
         #loading { display: none; color: var(--abu); font-size: 13px; align-self: center; }
         .catatan { font-size: 12px; color: var(--abu); margin-top: 10px; }
 
-        @media (max-width: 1200px) { .kpi { grid-template-columns: repeat(3, 1fr); } }
+       @media (max-width: 1400px) { .kpi { grid-template-columns: repeat(3, 1fr); } }
         @media (max-width: 900px) { .g2, .g3 { grid-template-columns: 1fr; } }
         @media (max-width: 768px) { .container { margin-left: 0; padding: 15px; } .kpi { grid-template-columns: 1fr 1fr; } }
     </style>
@@ -103,13 +107,18 @@
         </div>
     </div>
 
-    {{-- ===== KPI ===== --}}
+     {{-- ===== KPI ===== --}}
     <div class="kpi">
         <div class="k utama"><div class="angka" id="kTotal">-</div><div class="nama">Total pengiriman</div></div>
         <div class="k"><div class="angka" id="kCustomer">-</div><div class="nama">Customer dilayani</div></div>
         <div class="k"><div class="angka" id="kEkspedisi">-</div><div class="nama">Ekspedisi aktif</div></div>
         <div class="k kontrak"><div class="angka" id="kKontrak">-</div><div class="nama" id="kKontrakNama">Pengiriman kontrak</div></div>
         <div class="k oncall"><div class="angka" id="kOncall">-</div><div class="nama" id="kOncallNama">Pengiriman on call</div></div>
+        <div class="k biaya">
+            <div class="angka rpval" id="kBiaya">-</div>
+            <div class="nama">Total biaya kirim</div>
+            <div class="sub" id="kBiayaSub"></div>
+        </div>
     </div>
 
     {{-- ===== TREN + KONTRAK ===== --}}
@@ -129,10 +138,11 @@
         <h3>Performa ekspedisi</h3>
         <div class="tabel-scroll">
             <table class="rank">
-                <thead>
+                              <thead>
                 <tr>
                     <th>Ekspedisi</th><th class="n">Total</th><th class="n">Kontrak</th>
-                    <th class="n">On Call</th><th class="n">Biaya On Call</th><th>Porsi</th>
+                    <th class="n">On Call</th><th class="n">Biaya On Call</th>
+                    <th class="n">Total Biaya</th><th>Porsi</th>
                 </tr>
                 </thead>
                 <tbody id="tbEkspedisi"></tbody>
@@ -157,12 +167,7 @@
         <div class="box"><h3>Lokasi loading</h3><div class="chart pendek"><canvas id="cLoading"></canvas></div></div>
     </div>
 
-    {{-- ===== USER ===== --}}
-    <div class="box">
-        <h3>Data diinput per user</h3>
-        <div class="chart pendek"><canvas id="cUser"></canvas></div>
-    </div>
-</div>
+ 
 
 <script>
 (function () {
@@ -234,6 +239,8 @@
         el('kKontrakNama').textContent = 'Kontrak, rata-rata tarif ' + rp(r.tarif_kontrak);
         el('kOncall').innerHTML = num(r.oncall) + ' <small>DN</small>';
         el('kOncallNama').textContent = 'On call, total ' + rp(r.biaya_oncall);
+                el('kBiaya').textContent = rp(r.biaya_total);
+        el('kBiayaSub').textContent = 'On call ' + rp(r.biaya_oncall) + ' · Kontrak ' + rp(r.biaya_kontrak);
 
         // tren harian
         gambar('cTren', {
@@ -270,21 +277,23 @@
                 + '<td class="n">' + num(x.total) + '</td>'
                 + '<td class="n">' + num(x.kontrak) + '</td>'
                 + '<td class="n">' + num(x.oncall) + '</td>'
-                + '<td class="n">' + (Number(x.oncall) ? rp(x.biaya_oncall) : '-') + '</td>'
+                               + '<td class="n">' + (Number(x.oncall) ? rp(x.biaya_oncall) : '-') + '</td>'
+                + '<td class="n">' + rp(x.biaya_total) + '</td>'
                 + '<td><div class="bar" title="' + (x.total / tot * 100).toFixed(1) + '%"><i style="width:' + (x.total / maks * 100) + '%"></i></div></td></tr>';
         }).join('') : '<tr><td colspan="6" class="kosong">Tidak ada data untuk filter ini. Ubah rentang tanggal atau reset filter.</td></tr>';
     }
 
-    var timer;
+       var timer, urutan = 0;
     function muat() {
         clearTimeout(timer);
         timer = setTimeout(function () {
+            var ini = ++urutan;
             el('loading').style.display = 'inline';
             fetch(URL_DATA + '?' + params(), { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
-                .then(render)
-                .catch(function () { alert('Gagal memuat data dashboard.'); })
-                .finally(function () { el('loading').style.display = 'none'; });
+                .then(function (d) { if (ini === urutan) render(d); })
+                .catch(function (e) { if (ini === urutan) { console.error(e); alert('Gagal memuat data dashboard.'); } })
+                .finally(function () { if (ini === urutan) el('loading').style.display = 'none'; });
         }, 150);
     }
 

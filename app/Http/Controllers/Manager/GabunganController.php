@@ -236,6 +236,21 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
             if (isset(self::PULAU_MAP[$p])) $areaPulau = array_merge($areaPulau, self::PULAU_MAP[$p]);
         }
         if (!empty($areaPulau)) $query->whereIn('area', $areaPulau);
+        // filter dari klik chart
+$kategori = array_values(array_filter((array) $request->input('kategori', []), 'strlen'));
+if ($kategori) $query->whereIn('kategori_ekspedisi', $kategori);
+
+$tujuan = array_values(array_filter((array) $request->input('tujuan', []), 'strlen'));
+if ($tujuan) $query->whereIn('tujuan', $tujuan);
+
+$bongkar = array_values(array_intersect((array) $request->input('bongkar', []), ['ontime', 'delay']));
+if (count($bongkar) === 1) {
+    $op = $bongkar[0] === 'ontime' ? '<' : '>=';
+    $query->whereRaw("NULLIF(TRIM(tanggal_tiba), '') IS NOT NULL")
+          ->whereRaw("NULLIF(TRIM(tanggal_bongkar), '') IS NOT NULL")
+          ->whereRaw("CAST(tanggal_bongkar AS CHAR) NOT LIKE '1899-12-31%'")
+          ->whereRaw("TIMESTAMPDIFF(SECOND, {$this->tibaDtSql()}, {$this->bongkarDtSql()}) {$op} 86400");
+}
 
         $col = match ($request->input('tgl_basis')) {
             'rencana_kirim'         => 'rencana_kirim',
@@ -682,7 +697,7 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
     {
         return array_merge(
             ['no_shipment', 'tujuan', 'area', 'pulau', 'dist_channel', 'periode_shipment', 'tanggal_shipment',
-             'rencana_kirim', 'tanggal_naik_logistik', 'tanggal_dpt_unit', 'planner', 'pic_monitoring',
+             'rencana_kirim', 'tanggal_naik_logistik', 'tanggal_dpt_unit', 'planner','route',  'pic_monitoring',
              'kategori_ekspedisi', 'tanggal_tiba', 'waktu_tiba', 'estimasi_tiba', 'tanggal_bongkar',
              'waktu_bongkar', 'nilai_muatan', 'biaya_kirim'],
             $this->gcols('planning_loading'),
@@ -798,6 +813,14 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
         $summary_tujuan = DB::query()->fromSub($grp, 'g')
             ->selectRaw('tj AS tujuan, COUNT(*) AS total_shipment, SUM(biaya) AS total_biaya, SUM(nilai) AS total_muatan')
             ->where('tj', '<>', '')->groupBy('tj')->orderByDesc('total_shipment')->get();
+$summary_route = (clone $grouped)
+    ->selectRaw("UPPER(TRIM(route)) AS route, area,
+                 COUNT(*) AS total_shipment,
+                 SUM(COALESCE(biaya_kirim,0)) AS total_biaya")
+    ->whereNotNull('route')->where('route', '!=', '')
+    ->groupBy(DB::raw('UPPER(TRIM(route))'), 'area')
+    ->orderByDesc('total_shipment')
+    ->get();
 
         $ekspedisi = (clone $grouped)
             ->select('kategori_ekspedisi', DB::raw('COUNT(*) as total'))
@@ -909,7 +932,7 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
             'ekspedisi', 'label', 'value',
             'planner_ontime', 'planner_delay', 'planner_armada', 'planner_belum_armada',
             'ontime_rate', 'delay_rate', 'armada_rate', 'pending_rate',
-            'summary_monitoring', 'alert_planner', 'alert_planner_belum',
+            'summary_monitoring', 'alert_planner', 'alert_planner_belum', 'summary_route',
             'alert_pic_belum', 'alert_pic_sudah'
         );
     }
@@ -1115,7 +1138,7 @@ $this->kecualikanTujuan($pasuruan, 'tujuan_pasuruan');
         parse_str($p['query'], $q);   // pulau[0]=JAWA, pulau[]=JAWA, dst. semua jadi array
 
         $merge = [];
-        foreach (['area', 'pulau', 'dist_channel', 'month'] as $k) {
+       foreach (['area', 'pulau', 'dist_channel', 'month', 'kategori', 'tujuan', 'bongkar'] as $k) {
             $dariUrl = array_values(array_filter((array) ($q[$k] ?? []), 'strlen'));
             if (!$request->filled($k) && $dariUrl) $merge[$k] = $dariUrl;
         }

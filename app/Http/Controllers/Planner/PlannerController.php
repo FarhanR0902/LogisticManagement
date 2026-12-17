@@ -563,11 +563,10 @@ class PlannerController extends Controller
         $newNoShipment = $request->no_shipment;
         $shipment      = $newNoShipment ?: $old->no_shipment;
 
+        // PER SHIPMENT
         $updateShipment = array_merge([
-            'estimasi_tiba'         => $request->estimasi_tiba,
             'tanggal_naik_logistik' => $request->tanggal_naik_logistik,
             'rencana_kirim'         => $request->rencana_kirim,
-            'transport_lead_time'   => $request->transport_lead_time,
             'planner'               => $request->planner,
             'no_shipment'           => $newNoShipment,
             'perubahan_mobil'       => $request->perubahan_mobil,
@@ -575,9 +574,7 @@ class PlannerController extends Controller
             'keterangan'            => $request->keterangan,
             'ekpedisi'              => $request->ekpedisi,
             'mobil'                 => $request->mobil,
-            'route'                 => $request->route,
             'tanggal_dpt_unit'      => $request->tanggal_dpt_unit,
-            'area'                  => $request->area,
             'via_kirim'             => $request->via_kirim,
             'nama_driver'           => $request->nama_driver,
             'no_pol'                => $request->no_pol,
@@ -594,22 +591,25 @@ class PlannerController extends Controller
 
         try {
             DB::transaction(function () use ($updateShipment, $old, $newNoShipment, $shipment, $request) {
-                // LogistikPengiriman::syncRep([$old->no_shipment, $newNoShipment]);
                 $this->shipmentScope(DB::table('logistik_pengiriman'), $old, $newNoShipment)
                     ->update($updateShipment);
 
+                // PER TUJUAN
                 $this->groupScope($old, $shipment)->update([
+                    'area'                    => $request->area,
+                    'route'                   => $request->route,
                     'pulau'                   => $request->pulau,
                     'transport_lead_time'     => $request->transport_lead_time,
                     'reason_optimal'          => $request->reason_optimal ?: null,
                     'reason_optimal_customer' => $request->reason_optimal_customer ?: null,
                     'updated_at'              => now(),
                 ]);
-            }, 3);   // otomatis coba ulang 3x kalau deadlock
+            }, 3);
         } catch (\Throwable $e) {
             report($e);
             return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menyimpan ke database');
         }
+
         $this->hitungEstimasiShipment($shipment);
         if ($old->no_shipment && $old->no_shipment !== $shipment) {
             $this->hitungEstimasiShipment($old->no_shipment);
@@ -898,29 +898,50 @@ class PlannerController extends Controller
             ?: $rows->pluck('rencana_kirim')->filter()->max()
             ?: $rows->pluck('tanggal_naik_logistik')->filter()->max();
 
+        // 1 drop = 1 tujuan
         $drops = $rows->groupBy(fn($r) => (string) ($r->tujuan ?? ''))
             ->map(function ($g) {
                 $first = $g->sortBy('id')->first();
                 $urut  = $g->pluck('act_urutan_bongkar')->filter(fn($v) => is_numeric($v))->min();
+                $tiba  = $g->pluck('tanggal_tiba')->filter(fn($v) => trim((string) $v) !== '')->max();
+
                 return (object) [
                     'tujuan' => (string) ($first->tujuan ?? ''),
+                    'area'   => strtoupper(str_replace(' ', '_', trim((string) $first->area))),
                     'urutan' => $urut ?? PHP_INT_MAX,
                     'lead'   => $this->leadTimeArea($first->area, $first->transport_lead_time),
+                    'tiba'   => $tiba ? date('Y-m-d', strtotime($tiba)) : null,
                     'id'     => $first->id,
                 ];
-            })
-            ->sortBy([['urutan', 'asc'], ['lead', 'asc'], ['id', 'asc']])
-            ->values();
+            });
 
-        foreach ($drops as $i => $d) {
-            $lead     = $d->lead === null ? null : $d->lead + $i;
-            $estimasi = ($acuan && $lead !== null)
-                ? date('Y-m-d', strtotime("+{$lead} days", strtotime($acuan))) : null;
+        // tiap area dihitung sendiri-sendiri
+        foreach ($drops->groupBy('area') as $list) {
+            $prev = null;   // tanggal selesai bongkar drop sebelumnya (area yang sama)
 
-            DB::table('logistik_pengiriman')
-                ->where('no_shipment', $noShipment)
-                ->whereRaw("COALESCE(tujuan,'') = ?", [$d->tujuan])
-                ->update(['estimasi_tiba' => $estimasi]);
+            foreach ($list->sortBy([['urutan', 'asc'], ['id', 'asc']])->values() as $i => $d) {
+                if ($i === 0) {
+                    $estimasi = ($acuan && $d->lead !== null)
+                        ? date('Y-m-d', strtotime("+{$d->lead} days", strtotime($acuan)))
+                        : null;
+                } else {
+                    $estimasi = $prev
+                        ? date('Y-m-d', strtotime('+1 day', strtotime($prev)))
+                        : null;
+                }
+
+                $set = ['estimasi_tiba' => $estimasi];
+                if (isset(self::AREA_LEAD_TIME[$d->area])) {
+                    $set['transport_lead_time'] = self::AREA_LEAD_TIME[$d->area];
+                }
+
+                DB::table('logistik_pengiriman')
+                    ->where('no_shipment', $noShipment)
+                    ->whereRaw("COALESCE(tujuan,'') = ?", [$d->tujuan])
+                    ->update($set);
+
+                $prev = $d->tiba ?: $estimasi;
+            }
         }
 
         DB::table('logistik_pengiriman')
@@ -956,41 +977,26 @@ class PlannerController extends Controller
         if ($err = $this->cekInput($request, false, $old)) {
             return $this->gagal($request, $err);
         }
-
+        // tepat setelah $old = ...->first();
+if (!$old) {
+    return $this->gagal($request, ['Data sudah dihapus. Refresh halaman.'], 404);
+}
         $newNoShipment = $request->no_shipment;
         $shipment      = $newNoShipment ?: $old->no_shipment;
 
-        $gudangInfo = $this->getKeluarGudangInfoRequest($request);
-        $keluar  = $gudangInfo['keluar'];
-        $blocked = $gudangInfo['blocked'];
-        $leadTime = $request->transport_lead_time;
-
-        if (!$blocked && $keluar && $leadTime !== null && $leadTime !== '') {
-            $request->merge(['estimasi_tiba' => date('Y-m-d', strtotime('+' . (int) $leadTime . ' days', $keluar))]);
-        } elseif ($blocked) {
-            $request->merge(['estimasi_tiba' => null]);
-        } else {
-            $request->merge(['estimasi_tiba' => $old->estimasi_tiba]);
-        }
-
         $rumus = $this->hitungSla($request);
 
+        // PER SHIPMENT (1 truk, semua tujuan ikut)
         $updateShipment = array_merge([
             'planner'               => $request->planner,
             'no_shipment'           => $newNoShipment,
-            // 'estimasi_tiba'         => $request->estimasi_tiba,
-            'estimasi_tiba' => DB::table('logistik_pengiriman')->where('id', $id)->value('estimasi_tiba'),
             'tanggal_naik_logistik' => $request->tanggal_naik_logistik,
             'rencana_kirim'         => $request->rencana_kirim,
             'tanggal_dpt_unit'      => $request->tanggal_dpt_unit,
-            'route'                 => $request->route,
-            'pulau'                 => $request->pulau,
-            'area'                  => $request->area,
             'via_kirim'             => $request->via_kirim,
             'dist_channel'          => $request->dist_channel,
             'kategori_ekspedisi'    => $request->kategori_ekspedisi,
             'ekpedisi'              => $request->ekpedisi,
-            // 'transport_lead_time'   => $request->transport_lead_time,
             'nama_driver'           => $request->nama_driver,
             'no_pol'                => $request->no_pol,
             'mobil'                 => $request->mobil,
@@ -1006,12 +1012,16 @@ class PlannerController extends Controller
 
         try {
             DB::transaction(function () use ($updateShipment, $old, $newNoShipment, $shipment, $request) {
-                // LogistikPengiriman::syncRep([$old->no_shipment, $newNoShipment]);
                 $this->shipmentScope(DB::table('logistik_pengiriman'), $old, $newNoShipment)
                     ->update($updateShipment);
 
+                // PER TUJUAN (no_shipment + tujuan)
                 $this->groupScope($old, $shipment)->update([
+                    'area'                    => $request->area,
+                    'route'                   => $request->route,
                     'pulau'                   => $request->pulau,
+                    // di update PER TUJUAN, di bawah 'pulau' => $request->pulau,
+'transport_lead_time' => $request->transport_lead_time,
                     'reason_optimal'          => $request->reason_optimal ?: null,
                     'reason_optimal_customer' => $request->reason_optimal_customer ?: null,
                     'updated_at'              => now(),
@@ -1022,15 +1032,21 @@ class PlannerController extends Controller
             return $this->gagal($request, [$this->pesanDb($e)], 500, 'Gagal menyimpan ke database');
         }
 
+        // hitung ulang estimasi + lead time per area
+        $this->hitungEstimasiShipment($shipment);
+        if ($old->no_shipment && $old->no_shipment !== $shipment) {
+            $this->hitungEstimasiShipment($old->no_shipment);
+        }
+
         $this->forgetCaches($old->periode_shipment ?? null);
 
-        $row = DB::table('logistik_pengiriman')->where('id', $id)->first(['biaya_kirim', 'cr']);
+        $row = DB::table('logistik_pengiriman')->where('id', $id)->first(['biaya_kirim', 'cr', 'estimasi_tiba']);
 
         return response()->json([
             'success'       => true,
             'biaya_kirim'   => $row->biaya_kirim ?? null,
             'cr'            => $row->cr ?? null,
-            'estimasi_tiba' => $request->estimasi_tiba,
+            'estimasi_tiba' => $row->estimasi_tiba ?? null,
             'sla'           => $rumus,
         ]);
     }
@@ -1420,12 +1436,13 @@ class PlannerController extends Controller
             $data[] = $cols;
         }
 
-        return response()->json([
-            'draw'            => $draw,
-            'recordsTotal'    => $totalRecords,
-            'recordsFiltered' => $recordsFiltered,
-            'data'            => $data,
-        ]);
+      return response()->json([
+    'draw'            => $draw,
+    'recordsTotal'    => $totalRecords,
+    'recordsFiltered' => $recordsFiltered,
+    'data'            => $data,
+    'lockAktif'       => SpvPlannerController::lockUrutanAktif(),
+]);
     }
     /** 1 = keluar gudang di gudang terakhir yang terisi masih kosong */
     private function lastKeluarKosongSql(): string
@@ -1611,7 +1628,7 @@ class PlannerController extends Controller
         $hiddenForm = '<form class="d-none" id="form-update-' . $id . '" action="' . route('planner.update', $id) . '" method="POST">'
             . csrf_field() . method_field('PUT') . '</form>';
 
-        return [
+      $cols = [
             // 0
             $hiddenForm . $tanggalImportText,
             // 1
@@ -1743,6 +1760,17 @@ class PlannerController extends Controller
                 . '<a href="' . route('planner.delete', $id) . '" data-id="' . $id . '" class="btn btn-danger btn-sm px-2 d-flex align-items-center gap-1 btn-del-row"><i class="fa-solid fa-trash"></i> Del</a>'
                 . '</div>',
         ];
+
+        // angka = posisi di $cols, diurutkan sesuai <thead> di blade
+        $urutan = array_merge(
+            [3, 1, 35, 2, 27],   // tgl shipment, planner, lead time, no shipment, tujuan
+            range(4, 26),        // tanggal umum + 5 gudang
+            range(28, 34),       // route s/d ekspedisi
+            range(36, 72),       // driver s/d kelengkapan
+            [0, 73]              // tanggal import, hapus
+        );
+
+        return array_map(fn($i) => $cols[$i], $urutan);
     }
 
     /** Filter periode_shipment. '__KOSONG__' = data yang periodenya belum diisi */
@@ -2008,8 +2036,9 @@ class PlannerController extends Controller
         $missingSummary = [];
 
         // grup per no_shipment + tujuan
+              // grup per no_shipment saja (1 shipment = 1 alert)
         $groups = $q->get($kolom)->groupBy(
-            fn($r) => trim((string) $r->no_shipment) . '|' . trim((string) ($r->tujuan ?? ''))
+            fn($r) => trim((string) $r->no_shipment)
         );
 
         foreach ($groups as $group) {
@@ -2037,14 +2066,20 @@ class PlannerController extends Controller
                 if ($sudahKeluar) continue;   // gudang terakhir sudah keluar -> lengkap
                 $label = "Belum keluar {$nama}";
             }
+                        $tujuan = $group->map(fn($r) => trim((string) ($r->tujuan ?? '')))
+                ->filter()->unique()->values();
 
+            $labelTujuan = $tujuan->first() ?: '-';
+            if ($tujuan->count() > 1) {
+                $labelTujuan .= ' (+' . ($tujuan->count() - 1) . ' tujuan lain)';
+            }
             $tglRaw = $group->pluck('tanggal_shipment')->filter()->min();
 
             $missingSummary[$label] = ($missingSummary[$label] ?? 0) + 1;
             $alerts[] = [
                 'id'               => $group->min('id'),   // sama dengan baris wakil di tabel
                 'shipment'         => trim((string) $first->no_shipment),
-                'tujuan'           => trim((string) ($first->tujuan ?? '')) ?: '-',
+                              'tujuan'           => $labelTujuan,
                 'tanggal_shipment' => $tglRaw ? date('d-m-Y', strtotime($tglRaw)) : '-',
                 'tgl_sort'         => $tglRaw ? date('Y-m-d', strtotime($tglRaw)) : '9999-12-31',
                 'emptyCount'       => 1,

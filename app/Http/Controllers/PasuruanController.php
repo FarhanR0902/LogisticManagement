@@ -244,6 +244,24 @@ class PasuruanController extends Controller
 
         return $q;
     }
+    /**
+ * Shipment dianggap "sudah sampai keluar gudang terakhir" kalau:
+ * minimal 1 gudang sudah isi tanggal keluar, DAN tidak ada gudang yang
+ * masih menggantung (sudah planning/tiba tapi keluar masih kosong).
+ * Jadi shipment yang lewat Pasuruan lalu lanjut ke Puntir baru turun
+ * ke belakang setelah keluar Puntir diisi.
+ */
+private function sqlSelesaiKeluarPasuruan(): string
+{
+    $menggantung = array_map(
+        fn($g) => '((' . $this->sqlFilled($g['planning']) . ' OR ' . $this->sqlFilled($g['tiba'])
+            . ') AND ' . $this->sqlEmpty($g['keluar']) . ')',
+        ManagerController::GUDANG_PASURUAN
+    );
+
+    return 'CASE WHEN ' . $this->sqlAnyFilled('keluar')
+        . ' AND NOT (' . implode(' OR ', $menggantung) . ') THEN 1 ELSE 0 END';
+}
 
     /** Tanggal keluar terbaru dari N gudang. Seri -> yang terakhir. */
     private function tanggalKeluarTerakhirPasuruan(...$tgls): ?string
@@ -652,7 +670,7 @@ class PasuruanController extends Controller
 
         $query = DB::table('logistik_pengiriman_pasuruan');
         $this->applyFilter($query, $request);
-     
+
 
         return Excel::download(
             new PasuruanExportFull($query),
@@ -667,14 +685,14 @@ class PasuruanController extends Controller
 
         $q = DB::table('logistik_pengiriman_pasuruan');
         $this->applyFilter($q, $request);
-       
+
 
         return Excel::download(
             new PasuruanExportFull($q),
             'Data_Logistik_Pasuruan_' . date('Ymd_His') . '.xlsx'
         );
     }
-        /**
+    /**
      * Lengkapi laporan update per shipment dengan:
      *  - rincian kirim kontribusi per DO (diambil dari DB setelah import)
      *  - ringkasan level shipment untuk rumus Optimal
@@ -768,7 +786,7 @@ class PasuruanController extends Controller
             'file' => 'required|mimes:xlsx,xls,csv',
         ]);
 
-               $import = new UpdateQtyPgiPasuruanImport();
+        $import = new UpdateQtyPgiPasuruanImport();
 
         try {
             Excel::import($import, $request->file('file'));
@@ -779,15 +797,15 @@ class PasuruanController extends Controller
 
         Cache::forget('pasuruan_shipment_agg');
 
-      $message = "Update selesai. "
-    . "Baru ditambahkan: {$import->getGeneralCreated()} baris. "
-    . "Diupdate: {$import->getGeneralUpdated()} baris "
-    . "(tidak berubah: {$import->getGeneralUnchanged()}, dilewati: {$import->getGeneralSkipped()}). "
-    . "Total DO: {$import->getQtyUpdated()} baris diupdate. "
-    . "Act PGI Date: {$import->getPgiUpdated()} baris diupdate. "
-    . "Kubikasi/Tonase: {$import->getKubikTonaseUpdated()} baris diupdate. "
-    . "Kirim kontribusi: {$import->getKontribusiRowsUpdated()} baris diupdate. "
-    . "Biaya kirim dihitung ulang: {$import->getBiayaKirimUpdated()} shipment.";
+        $message = "Update selesai. "
+            . "Baru ditambahkan: {$import->getGeneralCreated()} baris. "
+            . "Diupdate: {$import->getGeneralUpdated()} baris "
+            . "(tidak berubah: {$import->getGeneralUnchanged()}, dilewati: {$import->getGeneralSkipped()}). "
+            . "Total DO: {$import->getQtyUpdated()} baris diupdate. "
+            . "Act PGI Date: {$import->getPgiUpdated()} baris diupdate. "
+            . "Kubikasi/Tonase: {$import->getKubikTonaseUpdated()} baris diupdate. "
+            . "Kirim kontribusi: {$import->getKontribusiRowsUpdated()} baris diupdate. "
+            . "Biaya kirim dihitung ulang: {$import->getBiayaKirimUpdated()} shipment.";
 
         $notFound = array_merge(
             array_map(fn($x) => "Baru ditambahkan: {$x}", array_slice($import->getInsertedList(), 0, 50)),
@@ -805,7 +823,7 @@ class PasuruanController extends Controller
             ->with('update_result', [
                 'row_total'    => $import->getRowReportTotal(),
                 'rows'         => $import->getRowReport(),
-                               'shipments'    => $this->enrichUpdateReport($import->getShipReport()),
+                'shipments'    => $this->enrichUpdateReport($import->getShipReport()),
                 'ship_summary' => $import->getShipSummary(),
                 'step_errors'  => $import->getStepErrors(),
                 'dropped_cols' => $import->getDroppedCols(),
@@ -840,10 +858,10 @@ class PasuruanController extends Controller
         return redirect()
             ->route('pasuruan.dataLogistik')
             ->with('import_result', [
-                                'row_warnings'       => $import->getRowWarnings(),
+                'row_warnings'       => $import->getRowWarnings(),
                 'row_warnings_total' => $import->getRowWarningsTotal(),
                 'no_biaya'           => $import->getNoBiaya(),
-                                'berbeda'          => $import->getDifferCount(),
+                'berbeda'          => $import->getDifferCount(),
                 'new_rows'         => $import->getNewRows(),
                 'new_rows_total'   => $import->getNewRowsTotal(),
                 'missing_rows'     => $import->getMissingRows(),
@@ -860,7 +878,7 @@ class PasuruanController extends Controller
                 'changes_total'    => $import->getChangesTotal(),           // BARU
                 'skipped_rows'     => $import->getSkippedRows(),
                 'failed'           => $import->getFailedCount(),
-                             'failed_list'      => array_slice($import->getFailedList(), 0, 100),
+                'failed_list'      => array_slice($import->getFailedList(), 0, 100),
                 'no_lead_time'     => array_slice($import->getNoLeadTime(), 0, 50),
                 'unmatched_tujuan' => array_slice(array_values($import->getUnmatchedTujuan()), 0, 50),
                 'ignored_headers'  => $import->getIgnoredHeaders(),
@@ -920,6 +938,9 @@ class PasuruanController extends Controller
     private function applyBaseFilter($query, Request $request)
     {
         $this->limitToUserChannel($query);
+            if ($request->filled('dist_channel')) {                               // ⬅️ BARU
+        $query->where('dist_channel_pasuruan', $request->dist_channel);
+    }
 
         if ($request->filled('planner')) {
             $query->where('planner_pasuruan', $request->planner);
@@ -932,7 +953,7 @@ class PasuruanController extends Controller
         $basis = $request->input('tgl_basis') ?: 'periode_shipment_pasuruan';
 
         $periode = array_values(array_filter((array) $request->input('periode', []), 'strlen'));
-if ($periode) {   // sebelumnya: if ($periode && $basis === 'periode_shipment_pasuruan')
+        if ($periode) {   // sebelumnya: if ($periode && $basis === 'periode_shipment_pasuruan')
             $query->whereIn('periode_shipment_pasuruan', $periode);
         }
 
@@ -1821,7 +1842,7 @@ if ($periode) {   // sebelumnya: if ($periode && $basis === 'periode_shipment_pa
             }
 
             $lamaSla = $this->computeLamaPencarianDanSla($r);
-$estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
+            $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
 
             $cs = $crShipment[$r->no_shipment_pasuruan] ?? null;
             $crShipmentVal = ($cs && $cs['muatan'] > 0)
@@ -1910,7 +1931,7 @@ $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
                     ? 'Rp ' . number_format((float) $r->kirim_kontribusi_pasuruan, 0, ',', '.') : '-',
                 'pengiriman_optimal_customer_badge' => $this->badgePengirimanOptimalCustomerPasuruan($r),
                 'reason_optimal_customer'           => $r->reason_pengiriman_optimal_customer_pasuruan ?: '-',
-          'periode_shipment'            => $r->periode_shipment_pasuruan ?: '-',
+                'periode_shipment'            => $r->periode_shipment_pasuruan ?: '-',
                 'nama_driver'                 => $r->nama_driver_pasuruan,
                 'no_pol'                      => $r->no_pol_pasuruan,
                 'biaya_kuli_fmt'              => 'Rp ' . number_format((float) $r->biaya_kuli_pasuruan, 0, ',', '.'),
@@ -2032,29 +2053,29 @@ $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
     }
 
     private function estimasiAdminPasuruan($r): array
-{
-    $estimasi = null;
-    if (!empty($r->rencana_kirim_pasuruan) && !empty($r->transport_lead_time_pasuruan)) {
-        $estimasi = \Carbon\Carbon::parse($r->rencana_kirim_pasuruan)
-            ->addDays((int) $r->transport_lead_time_pasuruan);
+    {
+        $estimasi = null;
+        if (!empty($r->rencana_kirim_pasuruan) && !empty($r->transport_lead_time_pasuruan)) {
+            $estimasi = \Carbon\Carbon::parse($r->rencana_kirim_pasuruan)
+                ->addDays((int) $r->transport_lead_time_pasuruan);
+        }
+
+        $status = '-';
+        if ($estimasi && !empty($r->tanggal_tiba_pasuruan)) {
+            $status = \Carbon\Carbon::parse($r->tanggal_tiba_pasuruan)->lte($estimasi) ? 'On Time' : 'Delay';
+        } elseif ($estimasi) {
+            $status = now()->startOfDay()->gt($estimasi->copy()->startOfDay()) ? 'Delay' : 'Belum Tiba';
+        }
+
+        $map = ['On Time' => 'green', 'Delay' => 'red', 'Belum Tiba' => 'orange'];
+
+        return [
+            'label' => $estimasi ? $estimasi->format('d-m-Y') : '-',
+            'badge' => isset($map[$status])
+                ? '<span class="badge ' . $map[$status] . '">' . $status . '</span>'
+                : '<span class="badge gray">-</span>',
+        ];
     }
-
-    $status = '-';
-    if ($estimasi && !empty($r->tanggal_tiba_pasuruan)) {
-        $status = \Carbon\Carbon::parse($r->tanggal_tiba_pasuruan)->lte($estimasi) ? 'On Time' : 'Delay';
-    } elseif ($estimasi) {
-        $status = now()->startOfDay()->gt($estimasi->copy()->startOfDay()) ? 'Delay' : 'Belum Tiba';
-    }
-
-    $map = ['On Time' => 'green', 'Delay' => 'red', 'Belum Tiba' => 'orange'];
-
-    return [
-        'label' => $estimasi ? $estimasi->format('d-m-Y') : '-',
-        'badge' => isset($map[$status])
-            ? '<span class="badge ' . $map[$status] . '">' . $status . '</span>'
-            : '<span class="badge gray">-</span>',
-    ];
-}
 
     private function computeLamaPencarianDanSla($r): array
     {
@@ -2795,17 +2816,18 @@ $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
         $recordsFiltered = $this->countGroupsPasuruan($baseQuery);
         $orderDir = strtolower($request->input('order.0.dir', 'asc')) === 'desc' ? 'desc' : 'asc';
 
-        $rows = LogistikPengirimanPasuruan::query()
-            ->whereIn('id', $this->groupIdsQueryPasuruan($baseQuery))
-            // baris tanpa no_shipment taruh paling bawah
-            ->orderByRaw("(no_shipment_pasuruan IS NULL OR TRIM(no_shipment_pasuruan) = '') ASC")
-            ->orderByRaw("CAST(no_shipment_pasuruan AS UNSIGNED) {$orderDir}")
-            ->orderBy('no_shipment_pasuruan', $orderDir)
-            ->orderBy('tujuan_pasuruan')
-            ->orderBy('id')
-            ->skip($start)
-            ->take($length)
-            ->get();
+   $rows = LogistikPengirimanPasuruan::query()
+    ->whereIn('id', $this->groupIdsQueryPasuruan($baseQuery))
+    ->orderByRaw($this->sqlSelesaiKeluarPasuruan() . ' ASC')   // ⬅️ BARU: yang sudah selesai ke belakang
+    // baris tanpa no_shipment taruh paling bawah
+    ->orderByRaw("(no_shipment_pasuruan IS NULL OR TRIM(no_shipment_pasuruan) = '') ASC")
+    ->orderByRaw("CAST(no_shipment_pasuruan AS UNSIGNED) {$orderDir}")
+    ->orderBy('no_shipment_pasuruan', $orderDir)
+    ->orderBy('tujuan_pasuruan')
+    ->orderBy('id')
+    ->skip($start)
+    ->take($length)
+    ->get();
 
         $groupAgg = $this->adminGroupAggPasuruan($rows);
 
@@ -3048,8 +3070,10 @@ $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
             . csrf_field() . method_field('PUT') . '</form>';
 
         return [
-            $hiddenForm . e($r->periode_shipment_pasuruan ?: '-'),
+            $hiddenForm . e($r->tanggal_shipment_pasuruan ? date('d-m-Y', strtotime($r->tanggal_shipment_pasuruan)) : '-'),
             $textInput('planner_pasuruan', $r->planner_pasuruan),
+            $textInput('transport_lead_time_pasuruan', $r->transport_lead_time_pasuruan),
+
             '<span class="fw-medium">' . e($r->no_shipment_pasuruan) . '</span>'
                 . '<input type="hidden" ' . $formAttr . ' name="no_shipment_pasuruan" value="' . e($r->no_shipment_pasuruan) . '">',
             '<span class="fw-medium">' . e($r->tujuan_pasuruan)
@@ -3068,7 +3092,6 @@ $estAdmin = $this->estimasiAdminPasuruan($r);   // BARU
             $textInput('dist_channel_pasuruan', $r->dist_channel_pasuruan),
             $textInput('kategori_ekspedisi_pasuruan', $r->kategori_ekspedisi_pasuruan),
             $buildSelect('ekspedisi_pasuruan', $r->ekspedisi_pasuruan, $lists['ekspedisiOptions'], 'row-ekspedisi select-tarif-row'),
-            $textInput('transport_lead_time_pasuruan', $r->transport_lead_time_pasuruan),
             $buildSelect('mobil_pasuruan', $r->mobil_pasuruan, $lists['mobilOptions'], 'row-mobil select-tarif-row'),
             $textInput('nama_driver_pasuruan', $r->nama_driver_pasuruan),
             $textInput('no_pol_pasuruan', $r->no_pol_pasuruan),
