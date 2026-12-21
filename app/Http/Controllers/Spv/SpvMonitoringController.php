@@ -585,15 +585,20 @@ class SpvMonitoringController extends Controller
 
     public function dataLogistikPasuruanAjax(Request $request)
     {
-        $query = LogistikPengirimanPasuruan::query();
-        $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
+       $query = LogistikPengirimanPasuruan::query();
 
-        // ---------- FILTER DARI DROPDOWN CUSTOM ----------
-        if ($request->filled('date'))    $query->whereDate('tanggal_terima_po_pasuruan', $request->date);
-        if ($request->filled('month'))   $query->whereMonth('tanggal_terima_po_pasuruan', $request->month);
-        if ($request->filled('year'))    $query->whereYear('tanggal_terima_po_pasuruan', $request->year);
-        if ($request->filled('planner')) $query->where('planner_pasuruan', $request->planner);
-        if ($request->filled('area'))    $query->where('area_pasuruan', $request->area);
+if ($request->filled('exact_shipment')) {
+    // popup: ambil semua tujuan 1 shipment, tanpa filter halaman / referer dashboard
+    $query->where('no_shipment_pasuruan', $request->input('exact_shipment'));
+} else {
+    $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
+
+    if ($request->filled('date'))    $query->whereDate('tanggal_terima_po_pasuruan', $request->date);
+    if ($request->filled('month'))   $query->whereMonth('tanggal_terima_po_pasuruan', $request->month);
+    if ($request->filled('year'))    $query->whereYear('tanggal_terima_po_pasuruan', $request->year);
+    if ($request->filled('planner')) $query->where('planner_pasuruan', $request->planner);
+    if ($request->filled('area'))    $query->where('area_pasuruan', $request->area);
+}
 
         // jumlah GRUP (shipment + tujuan), bukan jumlah DO
         $recordsTotal = $this->countGroupsPasuruan($query);
@@ -669,12 +674,20 @@ class SpvMonitoringController extends Controller
 
         // penjumlahan per shipment + tujuan
         $groupAgg = $this->groupAggPasuruan($rows);
-
+$crShipment = [];
+foreach ($groupAgg as $g) {
+    $ns = $g->no_shipment_pasuruan;
+    $b  = (float) $g->sum_kontribusi > 0 ? (float) $g->sum_kontribusi : (float) $g->sum_biaya;
+    $crShipment[$ns]['biaya']  = ($crShipment[$ns]['biaya']  ?? 0) + $b;
+    $crShipment[$ns]['muatan'] = ($crShipment[$ns]['muatan'] ?? 0) + (float) $g->sum_nilai;
+}
         $data = $rows->map(function ($r) use ($groupAgg) {
             $g = $groupAgg[$r->no_shipment_pasuruan . '|' . ($r->tujuan_pasuruan ?? '')] ?? null;
 
             if ($g && trim((string) $r->no_shipment_pasuruan) !== '') {
                 $r->nilai_muatan_pasuruan = $g->sum_nilai;
+                $r->total_kubik_pasuruan  = $g->sum_kubik;
+$r->total_tonase_pasuruan = $g->sum_tonase;
                 $r->biaya_kirim_pasuruan  = (float) $g->sum_kontribusi > 0 ? $g->sum_kontribusi : $g->sum_biaya;
 
                 $q = (float) $g->sum_qty;
@@ -684,8 +697,29 @@ class SpvMonitoringController extends Controller
             $nilai = (float) $r->nilai_muatan_pasuruan;
             $biaya = (float) $r->biaya_kirim_pasuruan;
             $cr    = $nilai > 0 ? ($biaya / $nilai) * 100 : 0;
+            $cs     = $crShipment[$r->no_shipment_pasuruan] ?? null;
+$crShip = ($cs && $cs['muatan'] > 0) ? ($cs['biaya'] / $cs['muatan']) * 100 : $cr;
+$des    = fn($v) => ($v === null || $v === '' || !is_numeric($v)) ? '-' : number_format((float) $v, 2, ',', '.');
+$opt    = function ($v, $tidak) {
+    $v = strtoupper(trim((string) $v));
+    if ($v === '') return '<span class="badge gray">-</span>';
+    return $v === 'OPTIMAL'
+        ? '<span class="badge green">✅ Optimal</span>'
+        : '<span class="badge orange">⚠️ ' . $tidak . '</span>';
+};
 
             return [
+
+            'cr_shipment_fmt'  => $this->formatCRPasuruan((float) $crShip),
+'kubikasi_fmt'     => $des($r->kubikasi_pasuruan),
+'tonase_fmt'       => $des($r->tonase_pasuruan),
+'total_kubik_fmt'  => $des($r->total_kubik_pasuruan),
+'total_tonase_fmt' => $des($r->total_tonase_pasuruan),
+'hasil_kubik_fmt'  => $des($r->hasil_kubik_pasuruan),
+'hasil_tonase_fmt' => $des($r->hasil_tonase_pasuruan),
+'pengiriman_optimal_badge'          => $opt($r->pengiriman_optimal_pasuruan, 'Belum Optimal'),
+'pengiriman_optimal_customer_badge' => $opt($r->pengiriman_optimal_customer_pasuruan, 'Tidak Optimal'),
+'reason_optimal'   => $r->reason_pengiriman_optimal_pasuruan,
                 'tanggal_terima_po_fmt'      => $this->fmtDatePasuruan($r->tanggal_terima_po_pasuruan),
                 'rencana_kirim_fmt'          => $this->fmtDatePasuruan($r->rencana_kirim_pasuruan),
                 'transport_lead_time'        => $r->transport_lead_time_pasuruan,
@@ -705,6 +739,13 @@ class SpvMonitoringController extends Controller
                 'area'                       => $r->area_pasuruan,
                 'ketersediaan_unit_badge'    => $this->badgeKetersediaanUnitPasuruan($r),
                 'mobil'                      => $r->mobil_pasuruan,
+                'kota'             => $r->kota_pasuruan,
+'ekpedisi'         => $r->ekspedisi_pasuruan,
+'total_do_qty_car' => $r->total_do_pasuruan,
+'qty_monitoring'   => $r->actual_delivery_quantity_pasuruan,
+'overstay_days'    => strip_tags($this->badgeOverstayPasuruan($r)),
+'nama_driver'      => $r->nama_driver_pasuruan,
+'no_pol'           => $r->no_pol_pasuruan,
                 'total_do'                   => $r->total_do_pasuruan,
                 'nilai_muatan_fmt'           => 'Rp ' . number_format($nilai, 0, ',', '.'),
                 'biaya_kirim_fmt'            => 'Rp ' . number_format($biaya, 0, ',', '.'),
@@ -817,6 +858,8 @@ class SpvMonitoringController extends Controller
                 DB::raw('COUNT(*) as jml_do'),
                 DB::raw('SUM(' . $n('nilai_muatan_pasuruan') . ') as sum_nilai'),
                 DB::raw('SUM(' . $n('total_do_pasuruan') . ') as sum_qty'),
+                DB::raw('SUM(' . $n('total_kubik_pasuruan') . ') as sum_kubik'),
+DB::raw('SUM(' . $n('total_tonase_pasuruan') . ') as sum_tonase'),
                 DB::raw('SUM(' . $n('kirim_kontribusi_pasuruan') . ') as sum_kontribusi'),
                 DB::raw('IF(SUM(' . $n('kirim_kontribusi_pasuruan') . ') > 0,
                             SUM(' . $n('biaya_kirim_pasuruan') . '),

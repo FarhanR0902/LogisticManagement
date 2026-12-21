@@ -1434,180 +1434,238 @@ namespace App\Http\Controllers\Spv;
         }
 
         public function dataLogistikPasuruanAjax(Request $request)
-        {
-            $query = LogistikPengirimanPasuruan::query();
-            $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
+{
+    $query = LogistikPengirimanPasuruan::query();
 
-            // ---------- FILTER DARI DROPDOWN CUSTOM ----------
-            if ($request->filled('date'))    $query->whereDate('tanggal_terima_po_pasuruan', $request->date);
-            if ($request->filled('month'))   $query->whereMonth('tanggal_terima_po_pasuruan', $request->month);
-            if ($request->filled('year'))    $query->whereYear('tanggal_terima_po_pasuruan', $request->year);
-            if ($request->filled('planner')) $query->where('planner_pasuruan', $request->planner);
-            if ($request->filled('area'))    $query->where('area_pasuruan', $request->area);
+    // ---------- FILTER ----------
+    $exact = trim((string) $request->input('exact_shipment', ''));
 
-            // jumlah GRUP (shipment + tujuan), bukan jumlah DO
-            $recordsTotal = $this->countGroupsPasuruan($query);
+    if ($exact !== '') {
+        // popup: semua tujuan 1 shipment, abaikan filter halaman & referer dashboard
+        $query->where('no_shipment_pasuruan', $exact);
+    } else {
+        $this->applyFilterPasuruan($query, $this->dashRequestPasuruan($request));
 
-            // ---------- SEARCH ----------
-            $searchValue = trim((string) $request->input('search.value'));
-            if ($searchValue !== '') {
-                $query->where(function ($q) use ($searchValue) {
-                    foreach (
-                        [
-                            'no_shipment_pasuruan',
-                            'tujuan_pasuruan',
-                            'area_pasuruan',
-                            'nama_driver_pasuruan',
-                            'no_pol_pasuruan',
-                            'planner_pasuruan',
-                            'mobil_pasuruan',
-                            'ekspedisi_pasuruan',
-                            'pic_monitoring_pasuruan',
-                            'customer_reference_pasuruan',
-                            'sales_document_pasuruan',
-                            'no_do_pasuruan',
-                            'no_delivery_pasuruan',
-                        ] as $col
-                    ) {
-                        $q->orWhere($col, 'like', "%{$searchValue}%");
-                    }
-                });
+        if ($request->filled('date'))    $query->whereDate('tanggal_terima_po_pasuruan', $request->date);
+        if ($request->filled('month'))   $query->whereMonth('tanggal_terima_po_pasuruan', $request->month);
+        if ($request->filled('year'))    $query->whereYear('tanggal_terima_po_pasuruan', $request->year);
+        if ($request->filled('planner')) $query->where('planner_pasuruan', $request->planner);
+        if ($request->filled('area'))    $query->where('area_pasuruan', $request->area);
+    }
+
+    // jumlah GRUP (shipment + tujuan), bukan jumlah DO
+    $recordsTotal = $this->countGroupsPasuruan($query);
+
+    // ---------- SEARCH ----------
+    $searchValue = trim((string) $request->input('search.value'));
+    if ($searchValue !== '' && $exact === '') {
+        $query->where(function ($q) use ($searchValue) {
+            foreach (
+                [
+                    'no_shipment_pasuruan',
+                    'tujuan_pasuruan',
+                    'area_pasuruan',
+                    'nama_driver_pasuruan',
+                    'no_pol_pasuruan',
+                    'planner_pasuruan',
+                    'mobil_pasuruan',
+                    'ekspedisi_pasuruan',
+                    'pic_monitoring_pasuruan',
+                    'customer_reference_pasuruan',
+                    'sales_document_pasuruan',
+                    'no_do_pasuruan',
+                    'no_delivery_pasuruan',
+                ] as $col
+            ) {
+                $q->orWhere($col, 'like', "%{$searchValue}%");
             }
+        });
+    }
 
-            $recordsFiltered = $this->countGroupsPasuruan($query);
+    $recordsFiltered = $this->countGroupsPasuruan($query);
 
-            // 1 baris wakil per shipment + tujuan
-            $query = LogistikPengirimanPasuruan::query()
-                ->whereIn('id', $this->groupIdsQueryPasuruan($query));
+    // 1 baris wakil per shipment + tujuan
+    $query = LogistikPengirimanPasuruan::query()
+        ->whereIn('id', $this->groupIdsQueryPasuruan($query));
 
-            // ---------- SORTING ----------
-            $orderableColumns = [
-                0  => 'tanggal_terima_po_pasuruan',
-                1  => 'rencana_kirim_pasuruan',
-                2  => 'transport_lead_time_pasuruan',
-                3  => 'planner_pasuruan',
-                4  => 'no_shipment_pasuruan',
-                6  => 'dist_channel_pasuruan',
-                7  => 'tujuan_pasuruan',
-                8  => 'area_pasuruan',
-                10 => 'mobil_pasuruan',
-                11 => 'total_do_pasuruan',
-                12 => 'nilai_muatan_pasuruan',
-                13 => 'biaya_kirim_pasuruan',
-                16 => 'ekspedisi_pasuruan',
-                17 => 'tanggal_dpt_unit_pasuruan',
-                23 => 'pic_monitoring_pasuruan',
-                24 => 'nama_kapal_pasuruan',
-            ];
+    // ---------- SORTING ----------
+    $orderableColumns = [
+        0  => 'tanggal_terima_po_pasuruan',
+        1  => 'rencana_kirim_pasuruan',
+        2  => 'transport_lead_time_pasuruan',
+        3  => 'planner_pasuruan',
+        4  => 'no_shipment_pasuruan',
+        6  => 'dist_channel_pasuruan',
+        7  => 'tujuan_pasuruan',
+        8  => 'area_pasuruan',
+        10 => 'mobil_pasuruan',
+        11 => 'total_do_pasuruan',
+        12 => 'nilai_muatan_pasuruan',
+        13 => 'biaya_kirim_pasuruan',
+        16 => 'ekspedisi_pasuruan',
+        17 => 'tanggal_dpt_unit_pasuruan',
+        23 => 'pic_monitoring_pasuruan',
+        24 => 'nama_kapal_pasuruan',
+    ];
 
-            $orderColIndex = (int) $request->input('order.0.column', 0);
-            $orderDir      = strtolower($request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
-            $orderColumn   = $orderableColumns[$orderColIndex] ?? 'tanggal_terima_po_pasuruan';
+    $orderColIndex = (int) $request->input('order.0.column', 0);
+    $orderDir      = strtolower($request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+    $orderColumn   = $orderableColumns[$orderColIndex] ?? 'tanggal_terima_po_pasuruan';
 
-            $query->orderBy($orderColumn, $orderDir)
-                ->orderByRaw('CAST(no_shipment_pasuruan AS UNSIGNED) ASC')
-                ->orderBy('no_shipment_pasuruan')
-                ->orderBy('tujuan_pasuruan')
-                ->orderBy('id');
+    $query->orderBy($orderColumn, $orderDir)
+        ->orderByRaw('CAST(no_shipment_pasuruan AS UNSIGNED) ASC')
+        ->orderBy('no_shipment_pasuruan')
+        ->orderBy('tujuan_pasuruan')
+        ->orderBy('id');
 
-            // ---------- PAGINATION ----------
-            $start  = max(0, (int) $request->input('start', 0));
-            $length = (int) $request->input('length', 25);
-            $length = $length > 0 ? min($length, 200) : $recordsFiltered;
+    // ---------- PAGINATION ----------
+    $start  = max(0, (int) $request->input('start', 0));
+    $length = (int) $request->input('length', 25);
+    $length = $length > 0 ? min($length, 200) : max(1, min($recordsFiltered, 200));
 
-            $rows = $query->skip($start)->take($length)->get();
+    $rows = $query->skip($start)->take($length)->get();
 
-            // penjumlahan per shipment + tujuan
-            $groupAgg = $this->groupAggPasuruan($rows);
+    // penjumlahan per shipment + tujuan
+    $groupAgg = $this->groupAggPasuruan($rows);
 
-            $data = $rows->map(function ($r) use ($groupAgg) {
-                $g = $groupAgg[$r->no_shipment_pasuruan . '|' . ($r->tujuan_pasuruan ?? '')] ?? null;
+    // CR per shipment: jumlahkan semua tujuan dalam 1 shipment, lalu hitung CR-nya
+    $crShipment = [];
+    foreach ($groupAgg as $g) {
+        $ns = $g->no_shipment_pasuruan;
+        $b  = (float) $g->sum_kontribusi > 0 ? (float) $g->sum_kontribusi : (float) $g->sum_biaya;
 
-                if ($g && trim((string) $r->no_shipment_pasuruan) !== '') {
-                    $r->nilai_muatan_pasuruan = $g->sum_nilai;
-                    $r->biaya_kirim_pasuruan  = (float) $g->sum_kontribusi > 0 ? $g->sum_kontribusi : $g->sum_biaya;
+        $crShipment[$ns]['biaya']  = ($crShipment[$ns]['biaya']  ?? 0) + $b;
+        $crShipment[$ns]['muatan'] = ($crShipment[$ns]['muatan'] ?? 0) + (float) $g->sum_nilai;
+    }
 
-                    $q = (float) $g->sum_qty;
-                    $r->total_do_pasuruan = floor($q) == $q ? (int) $q : $q;
-                }
+    // helper kecil untuk angka & badge optimal
+    $des = fn($v) => ($v === null || $v === '' || !is_numeric($v))
+        ? '-' : number_format((float) $v, 2, ',', '.');
 
-                $nilai = (float) $r->nilai_muatan_pasuruan;
-                $biaya = (float) $r->biaya_kirim_pasuruan;
-                $cr    = $nilai > 0 ? ($biaya / $nilai) * 100 : 0;
+    $opt = function ($v, $tidak) {
+        $v = strtoupper(trim((string) $v));
+        if ($v === '') return '<span class="badge gray">-</span>';
+        return $v === 'OPTIMAL'
+            ? '<span class="badge green">✅ Optimal</span>'
+            : '<span class="badge orange">⚠️ ' . $tidak . '</span>';
+    };
 
-                return [
-                    'tanggal_terima_po_fmt'      => $this->fmtDatePasuruan($r->tanggal_terima_po_pasuruan),
-                    'rencana_kirim_fmt'          => $this->fmtDatePasuruan($r->rencana_kirim_pasuruan),
-                    'transport_lead_time'        => $r->transport_lead_time_pasuruan,
-                    'planner'                    => $r->planner_pasuruan,
-                    'no_shipment'                => $r->no_shipment_pasuruan,
-                    'status_pengiriman_badge'    => $this->badgeStatusPengirimanPasuruan($r),
-                    'dist_channel_badge'         => $this->badgeDistChannelPasuruan($r->dist_channel_pasuruan),
+    $data = $rows->map(function ($r) use ($groupAgg, $crShipment, $des, $opt) {
+        $g = $groupAgg[$r->no_shipment_pasuruan . '|' . ($r->tujuan_pasuruan ?? '')] ?? null;
 
-                    'tujuan_html'                => $r->no_shipment_pasuruan
-                        ? '<a href="#" class="btn-tujuan" data-shipment="' . e($r->no_shipment_pasuruan)
-                        . '" data-tujuan="' . e($r->tujuan_pasuruan) . '">▶ '
-                        . e($r->tujuan_pasuruan)
-                        . ($g && $g->jml_do > 1 ? ' <span class="badge gray">' . $g->jml_do . ' DO</span>' : '')
-                        . '</a>'
-                        : e($r->tujuan_pasuruan),
+        if ($g && trim((string) $r->no_shipment_pasuruan) !== '') {
+            $r->nilai_muatan_pasuruan = $g->sum_nilai;
+            $r->biaya_kirim_pasuruan  = (float) $g->sum_kontribusi > 0 ? $g->sum_kontribusi : $g->sum_biaya;
+            $r->total_kubik_pasuruan  = $g->sum_kubik;
+            $r->total_tonase_pasuruan = $g->sum_tonase;
 
-                    'area'                       => $r->area_pasuruan,
-                    'ketersediaan_unit_badge'    => $this->badgeKetersediaanUnitPasuruan($r),
-                    'mobil'                      => $r->mobil_pasuruan,
-                    'total_do'                   => $r->total_do_pasuruan,
-                    'nilai_muatan_fmt'           => 'Rp ' . number_format($nilai, 0, ',', '.'),
-                    'biaya_kirim_fmt'            => 'Rp ' . number_format($biaya, 0, ',', '.'),
-                    'cr_fmt'                     => $this->formatCRPasuruan($cr),
-                    'kategori_ekspedisi_badge'   => $this->badgeKategoriEkspedisiPasuruan($r->kategori_ekspedisi_pasuruan),
-                    'ekspedisi'                  => $r->ekspedisi_pasuruan,
-                    'tanggal_dpt_unit_fmt'       => $this->fmtDatePasuruan($r->tanggal_dpt_unit_pasuruan),
-                    'lama_waktu_pencarian'       => $this->computeLamaPencarianPasuruan($r),
-                    'sla_dapat_mobil_badge'      => $this->badgeSlaDapatMobilPasuruan($r),
-                    'planning_loading_fmt'       => $this->fmtDatePasuruan($r->planning_loading_pasuruan),
-                    'tanggal_tiba_gudang_fmt'    => $this->fmtDatePasuruan($r->tanggal_tiba_gudang_pasuruan),
-                    'tanggal_keluar_gudang_fmt'  => $this->fmtDatePasuruan($r->tanggal_keluar_gudang_pasuruan),
-                    'pic_monitoring'             => $r->pic_monitoring_pasuruan,
-                    'nama_kapal'                 => $r->nama_kapal_pasuruan,
-                    'etd'                        => $r->etd_pasuruan,
-                    'eta'                        => $r->eta_pasuruan,
-                    'alert_badge'                => $this->badgeAlertPasuruan($r),
-                    'act_urutan_bongkar'         => $r->act_urutan_bongkar_pasuruan,
-                    'actual_delivery_quantity'   => $r->actual_delivery_quantity_pasuruan,
-                    'selisih_qty_badge'          => $this->badgeSelisihQtyPasuruan($r),
-                    'reason_selisih_quantity'    => $r->reason_selisih_quantity_pasuruan,
-                    'act_pgi_date_fmt'           => $this->fmtDatePasuruan($r->act_pgi_date_pasuruan),
-                    'atd_fmt'                    => $this->fmtDatePasuruan($r->atd_pasuruan),
-                    'ata_fmt'                    => $this->fmtDatePasuruan($r->ata_pasuruan),
-                    'estimasi_tiba_fmt'          => $this->fmtDatePasuruan($r->estimasi_tiba_pasuruan),
-                    'tanggal_tiba_fmt'           => $r->tanggal_tiba_pasuruan ? date('d-m-Y h:i A', strtotime($r->tanggal_tiba_pasuruan)) : '-',
-                    'lama_perjalanan'            => $r->lama_perjalanan_pasuruan ?? '-',
-                    'sla_tiba_badge'             => $this->badgeSlaTibaPasuruan($r),
-                    'tanggal_bongkar_fmt'        => $r->tanggal_bongkar_pasuruan ? date('d-m-Y h:i A', strtotime($r->tanggal_bongkar_pasuruan)) : '-',
-                    'status_bongkar_badge'       => $this->badgeStatusBongkarPasuruan($r),
-                    'overstay_badge'             => $this->badgeOverstayPasuruan($r),
-                    'sla_bongkar_badge'          => $this->badgeSlaBongkarPasuruan($r),
-                    'reason_tiba'                => $r->reason_waktu_tiba_pasuruan,
-                    'reason_bongkar'             => $r->reason_waktu_bongkar_pasuruan,
-                    'status_akhir_badge'         => $this->badgeStatusAkhirPasuruan($r),
-                    'status_alert_badge'         => $this->badgeStatusAlertPasuruan($r),
-                    'remarks'                    => $r->remarks_pasuruan,
-                    'route'                      => $r->route_pasuruan,
-                    'shipping_point'             => $r->route_pasuruan ? explode('-', trim($r->route_pasuruan))[0] : '-',
-                    'pulau'                      => $r->pulau_pasuruan,
-                    'via_kirim'                  => $r->via_kirim_pasuruan,
-                    'biaya_kuli'                 => $r->biaya_kuli_pasuruan,
-                    'total_biaya_kuli'           => $r->total_biaya_kuli_pasuruan,
-                ];
-            });
-
-            return response()->json([
-                'draw'            => (int) $request->input('draw', 1),
-                'recordsTotal'    => $recordsTotal,
-                'recordsFiltered' => $recordsFiltered,
-                'data'            => $data,
-            ]);
+            $q = (float) $g->sum_qty;
+            $r->total_do_pasuruan = floor($q) == $q ? (int) $q : $q;
         }
+
+        $nilai = (float) $r->nilai_muatan_pasuruan;
+        $biaya = (float) $r->biaya_kirim_pasuruan;
+        $cr    = $nilai > 0 ? ($biaya / $nilai) * 100 : 0;
+
+        $cs     = $crShipment[$r->no_shipment_pasuruan] ?? null;
+        $crShip = ($cs && $cs['muatan'] > 0) ? ($cs['biaya'] / $cs['muatan']) * 100 : $cr;
+
+        return [
+            'tanggal_terima_po_fmt'      => $this->fmtDatePasuruan($r->tanggal_terima_po_pasuruan),
+            'rencana_kirim_fmt'          => $this->fmtDatePasuruan($r->rencana_kirim_pasuruan),
+            'transport_lead_time'        => $r->transport_lead_time_pasuruan,
+            'planner'                    => $r->planner_pasuruan,
+            'no_shipment'                => $r->no_shipment_pasuruan,
+            'status_pengiriman_badge'    => $this->badgeStatusPengirimanPasuruan($r),
+            'dist_channel_badge'         => $this->badgeDistChannelPasuruan($r->dist_channel_pasuruan),
+
+            'tujuan_html'                => $r->no_shipment_pasuruan
+                ? '<a href="#" class="btn-tujuan" data-shipment="' . e($r->no_shipment_pasuruan)
+                . '" data-tujuan="' . e($r->tujuan_pasuruan) . '">▶ '
+                . e($r->tujuan_pasuruan)
+                . ($g && $g->jml_do > 1 ? ' <span class="badge gray">' . $g->jml_do . ' DO</span>' : '')
+                . '</a>'
+                : e($r->tujuan_pasuruan),
+
+            'area'                       => $r->area_pasuruan,
+            'ketersediaan_unit_badge'    => $this->badgeKetersediaanUnitPasuruan($r),
+            'mobil'                      => $r->mobil_pasuruan,
+            'total_do'                   => $r->total_do_pasuruan,
+            'nilai_muatan_fmt'           => 'Rp ' . number_format($nilai, 0, ',', '.'),
+            'biaya_kirim_fmt'            => 'Rp ' . number_format($biaya, 0, ',', '.'),
+            'cr_fmt'                     => $this->formatCRPasuruan($cr),
+            'kategori_ekspedisi_badge'   => $this->badgeKategoriEkspedisiPasuruan($r->kategori_ekspedisi_pasuruan),
+            'ekspedisi'                  => $r->ekspedisi_pasuruan,
+            'tanggal_dpt_unit_fmt'       => $this->fmtDatePasuruan($r->tanggal_dpt_unit_pasuruan),
+            'lama_waktu_pencarian'       => $this->computeLamaPencarianPasuruan($r),
+            'sla_dapat_mobil_badge'      => $this->badgeSlaDapatMobilPasuruan($r),
+            'planning_loading_fmt'       => $this->fmtDatePasuruan($r->planning_loading_pasuruan),
+            'tanggal_tiba_gudang_fmt'    => $this->fmtDatePasuruan($r->tanggal_tiba_gudang_pasuruan),
+            'tanggal_keluar_gudang_fmt'  => $this->fmtDatePasuruan($r->tanggal_keluar_gudang_pasuruan),
+            'pic_monitoring'             => $r->pic_monitoring_pasuruan,
+            'nama_kapal'                 => $r->nama_kapal_pasuruan,
+            'etd'                        => $r->etd_pasuruan,
+            'eta'                        => $r->eta_pasuruan,
+            'alert_badge'                => $this->badgeAlertPasuruan($r),
+            'act_urutan_bongkar'         => $r->act_urutan_bongkar_pasuruan,
+            'actual_delivery_quantity'   => $r->actual_delivery_quantity_pasuruan,
+            'selisih_qty_badge'          => $this->badgeSelisihQtyPasuruan($r),
+            'reason_selisih_quantity'    => $r->reason_selisih_quantity_pasuruan,
+            'act_pgi_date_fmt'           => $this->fmtDatePasuruan($r->act_pgi_date_pasuruan),
+            'atd_fmt'                    => $this->fmtDatePasuruan($r->atd_pasuruan),
+            'ata_fmt'                    => $this->fmtDatePasuruan($r->ata_pasuruan),
+            'estimasi_tiba_fmt'          => $this->fmtDatePasuruan($r->estimasi_tiba_pasuruan),
+            'tanggal_tiba_fmt'           => $r->tanggal_tiba_pasuruan ? date('d-m-Y h:i A', strtotime($r->tanggal_tiba_pasuruan)) : '-',
+            'lama_perjalanan'            => $r->lama_perjalanan_pasuruan ?? '-',
+            'sla_tiba_badge'             => $this->badgeSlaTibaPasuruan($r),
+            'tanggal_bongkar_fmt'        => $r->tanggal_bongkar_pasuruan ? date('d-m-Y h:i A', strtotime($r->tanggal_bongkar_pasuruan)) : '-',
+            'status_bongkar_badge'       => $this->badgeStatusBongkarPasuruan($r),
+            'overstay_badge'             => $this->badgeOverstayPasuruan($r),
+            'sla_bongkar_badge'          => $this->badgeSlaBongkarPasuruan($r),
+            'reason_tiba'                => $r->reason_waktu_tiba_pasuruan,
+            'reason_bongkar'             => $r->reason_waktu_bongkar_pasuruan,
+            'status_akhir_badge'         => $this->badgeStatusAkhirPasuruan($r),
+            'status_alert_badge'         => $this->badgeStatusAlertPasuruan($r),
+            'remarks'                    => $r->remarks_pasuruan,
+            'route'                      => $r->route_pasuruan,
+            'shipping_point'             => $r->route_pasuruan ? explode('-', trim($r->route_pasuruan))[0] : '-',
+            'pulau'                      => $r->pulau_pasuruan,
+            'via_kirim'                  => $r->via_kirim_pasuruan,
+            'biaya_kuli'                 => $r->biaya_kuli_pasuruan,
+            'total_biaya_kuli'           => $r->total_biaya_kuli_pasuruan,
+
+            // ===== TAMBAHAN UNTUK POPUP (tidak dipakai kolom tabel) =====
+            // alias nama key yang dibaca popup
+            'kota'                       => $r->kota_pasuruan,
+            'ekpedisi'                   => $r->ekspedisi_pasuruan,
+            'total_do_qty_car'           => $r->total_do_pasuruan,
+            'qty_monitoring'             => $r->actual_delivery_quantity_pasuruan,
+            'overstay_days'              => strip_tags($this->badgeOverstayPasuruan($r)),
+            'nama_driver'                => $r->nama_driver_pasuruan,
+            'no_pol'                     => $r->no_pol_pasuruan,
+
+            // muatan & optimal
+            'cr_shipment_fmt'            => $this->formatCRPasuruan((float) $crShip),
+            'kubikasi_fmt'               => $des($r->kubikasi_pasuruan),
+            'tonase_fmt'                 => $des($r->tonase_pasuruan),
+            'total_kubik_fmt'            => $des($r->total_kubik_pasuruan),
+            'total_tonase_fmt'           => $des($r->total_tonase_pasuruan),
+            'hasil_kubik_fmt'            => $des($r->hasil_kubik_pasuruan),
+            'hasil_tonase_fmt'           => $des($r->hasil_tonase_pasuruan),
+            'pengiriman_optimal_badge'          => $opt($r->pengiriman_optimal_pasuruan, 'Belum Optimal'),
+            'pengiriman_optimal_customer_badge' => $opt($r->pengiriman_optimal_customer_pasuruan, 'Tidak Optimal'),
+            'reason_optimal'             => $r->reason_pengiriman_optimal_pasuruan,
+        ];
+    });
+
+    return response()->json([
+        'draw'            => (int) $request->input('draw', 1),
+        'recordsTotal'    => $recordsTotal,
+        'recordsFiltered' => $recordsFiltered,
+        'data'            => $data,
+    ]);
+}
+
 
         /** Rincian DO per shipment + tujuan (dipanggil saat klik tujuan) */
         public function dataLogistikDetailPasuruan(Request $request)
@@ -1650,33 +1708,36 @@ namespace App\Http\Controllers\Spv;
         /* ===================== HELPER ===================== */
 
         /** jumlah per shipment + tujuan untuk baris yang tampil di halaman ini */
-        private function groupAggPasuruan($rows): array
-        {
-            $n = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
-
-            $shipments = $rows->pluck('no_shipment_pasuruan')
-                ->filter(fn($v) => trim((string) $v) !== '')->unique()->values();
-
-            if ($shipments->isEmpty()) return [];
-
-            return LogistikPengirimanPasuruan::query()
-                ->whereIn('no_shipment_pasuruan', $shipments)
-                ->select(
-                    'no_shipment_pasuruan',
-                    DB::raw("COALESCE(tujuan_pasuruan,'') as tujuan_key"),
-                    DB::raw('COUNT(*) as jml_do'),
-                    DB::raw('SUM(' . $n('nilai_muatan_pasuruan') . ') as sum_nilai'),
-                    DB::raw('SUM(' . $n('total_do_pasuruan') . ') as sum_qty'),
-                    DB::raw('SUM(' . $n('kirim_kontribusi_pasuruan') . ') as sum_kontribusi'),
-                    DB::raw('IF(SUM(' . $n('kirim_kontribusi_pasuruan') . ') > 0,
-                                SUM(' . $n('biaya_kirim_pasuruan') . '),
-                                MAX(' . $n('biaya_kirim_pasuruan') . ')) as sum_biaya')
-                )
-                ->groupBy('no_shipment_pasuruan', 'tujuan_key')
-                ->get()
-                ->keyBy(fn($g) => $g->no_shipment_pasuruan . '|' . $g->tujuan_key)
-                ->all();
-        }
+      private function groupAggPasuruan($rows): array
+{
+    $n = fn($c) => "COALESCE(CAST(NULLIF(TRIM({$c}), '') AS DECIMAL(18,4)), 0)";
+ 
+    $shipments = $rows->pluck('no_shipment_pasuruan')
+        ->filter(fn($v) => trim((string) $v) !== '')->unique()->values();
+ 
+    if ($shipments->isEmpty()) return [];
+ 
+    return LogistikPengirimanPasuruan::query()
+        ->whereIn('no_shipment_pasuruan', $shipments)
+        ->select(
+            'no_shipment_pasuruan',
+            DB::raw("COALESCE(tujuan_pasuruan,'') as tujuan_key"),
+            DB::raw('COUNT(*) as jml_do'),
+            DB::raw('SUM(' . $n('nilai_muatan_pasuruan') . ') as sum_nilai'),
+            DB::raw('SUM(' . $n('total_kubik_pasuruan') . ') as sum_kubik'),     // BARU
+            DB::raw('SUM(' . $n('total_tonase_pasuruan') . ') as sum_tonase'),   // BARU
+            DB::raw('SUM(' . $n('total_do_pasuruan') . ') as sum_qty'),
+            DB::raw('SUM(' . $n('kirim_kontribusi_pasuruan') . ') as sum_kontribusi'),
+            DB::raw('IF(SUM(' . $n('kirim_kontribusi_pasuruan') . ') > 0,
+                        SUM(' . $n('biaya_kirim_pasuruan') . '),
+                        MAX(' . $n('biaya_kirim_pasuruan') . ')) as sum_biaya')
+        )
+        ->groupBy('no_shipment_pasuruan', 'tujuan_key')
+        ->get()
+        ->keyBy(fn($g) => $g->no_shipment_pasuruan . '|' . $g->tujuan_key)
+        ->all();
+}
+ 
 
         private function fmtDatePasuruan($value, string $format = 'd-m-Y')
         {

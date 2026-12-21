@@ -59,6 +59,16 @@ $currentRoute = request()->route()?->getName() ?? '';
     </a>
 </li>
 @endif
+
+{{-- ================= INPUT AWAL (multi role) ================= --}}
+@if(in_array($role, ['planner', 'spvplanner', 'spvmonitoring', 'manager', 'developer']))
+<li>
+    <a href="{{ route('planner.inputAwal') }}"
+        class="{{ request()->routeIs('planner.inputAwal') ? 'active' : '' }}">
+        📝 ketersediaan Unit
+    </a>
+</li>
+@endif
         {{-- ================= PLANNER ================= --}}
         @if($role === 'planner' || $role === 'developer')
 
@@ -67,6 +77,7 @@ $currentRoute = request()->route()?->getName() ?? '';
 
         <li><a href="{{ url('/datalogistik') }}">📋 Full Data Logistik Jakarta</a></li>
         <li><a href="{{ route('planner.datalogistik') }}">📦 Data Planner</a></li>
+
         <li><a href="{{ route('planner.sla.ontime') }}">✅ Sudah Tiba Gudang</a></li>
         <li><a href="{{ route('planner.sla.delay') }}">❌ Belum Tiba Gudang</a></li>
         <li><a href="{{ route('armada') }}">🚚 Armada Ready</a></li>

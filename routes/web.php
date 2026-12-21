@@ -137,7 +137,12 @@ Route::prefix('planner')->group(function () {
     Route::get('/import-dates', [PlannerController::class, 'importDates'])->name('planner.importDates');
     Route::get('/planner/alerts', [App\Http\Controllers\Planner\PlannerController::class, 'alerts'])
         ->name('planner.alerts');
-
+Route::get('/planner/daily-alert', [PlannerController::class, 'dailyAlert'])->name('planner.dailyAlert');
+Route::get('/planner/daily-alert/export', [PlannerController::class, 'exportDailyAlert'])->name('planner.dailyAlert.export');
+// Route::post('/planner/daily-alert/import', [PlannerController::class, 'importDailyAlert'])->name('planner.dailyAlert.import');
+// Route::get('/planner/input-awal', [PlannerController::class, 'inputAwal'])->name('planner.inputAwal');
+// Route::get('/planner/input-awal/data', [PlannerController::class, 'inputAwalData'])->name('planner.inputAwal.data');
+// Route::post('/planner/input-awal/{id}', [PlannerController::class, 'simpanInputAwal'])->name('planner.inputAwal.simpan');
     Route::post('/planner/delete-bulk', [PlannerController::class, 'deleteBulk'])->name('planner.delete.bulk');
     // taruh sebelum route planner lain
     Route::get('/planner/pilih-periode', [PlannerController::class, 'pilihPeriode'])->name('planner.periode');
@@ -188,7 +193,14 @@ Route::prefix('planner')->group(function () {
 
     Route::post('/autosave-row/{id}', [PlannerController::class, 'autosaveRow']);
 });
-
+Route::middleware(['auth', 'role:planner,spvplanner,spvmonitoring,manager,developer'])
+    ->prefix('planner/planner')
+    ->group(function () {
+        Route::post('/daily-alert/import', [PlannerController::class, 'importDailyAlert'])->name('planner.dailyAlert.import');
+        Route::get('/input-awal', [PlannerController::class, 'inputAwal'])->name('planner.inputAwal');
+        Route::get('/input-awal/data', [PlannerController::class, 'inputAwalData'])->name('planner.inputAwal.data');
+        Route::post('/input-awal/{id}', [PlannerController::class, 'simpanInputAwal'])->name('planner.inputAwal.simpan');
+    });
 /*
 |--------------------------------------------------------------------------
 | MONITORING

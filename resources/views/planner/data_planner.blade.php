@@ -493,6 +493,46 @@
             box-shadow: none !important;
             z-index: 2;
         }
+        /* header boleh turun baris, tidak meluber ke kolom sebelah */
+/* header yang terlihat: boleh turun baris */
+.dataTables_scrollHead table.dataTable thead th {
+    white-space: normal !important;
+    overflow: hidden;
+    text-overflow: clip;
+    line-height: 1.3;
+    padding: 8px 10px !important;
+}
+
+#btnWajibIsi {
+    position: fixed; right: 24px; bottom: 24px; z-index: 1000;
+    display: none; border: 0; border-radius: 30px; padding: 14px 20px;
+    background: #dc2626; color: #fff; font-weight: 700;
+    animation: denyut 1.2s infinite;
+}
+@keyframes denyut {
+    0%   { box-shadow: 0 0 0 0 rgba(220, 38, 38, .7); }
+    100% { box-shadow: 0 0 0 16px rgba(220, 38, 38, 0); }
+}
+.wajib-item {
+    text-align: left; border-left: 5px solid #ef4444; background: #fef2f2;
+    border-radius: 8px; padding: 8px 12px; margin-bottom: 8px;
+    cursor: pointer; font-size: 13px;
+}
+
+/* header tersembunyi di tabel body (pengukur lebar): harus setinggi nol */
+.dataTables_scrollBody table.dataTable thead th,
+.dataTables_scrollBody table.dataTable thead td {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    height: 0 !important;
+    line-height: 0 !important;
+    border-top-width: 0 !important;
+    border-bottom-width: 0 !important;
+}
+.dataTables_scrollBody table.dataTable thead th > .dataTables_sizing {
+    height: 0 !important;
+    overflow: hidden !important;
+}
 
         #tablePlanner thead th.dtfc-fixed-left {
             z-index: 5;
@@ -979,7 +1019,7 @@
             }
         });
     </script>
-
+@include('planner.partials.daily_alert')
     {{-- ===== SCRIPT UTAMA HALAMAN ===== --}}
     <script>
         // ==========================================================
@@ -1253,6 +1293,7 @@ bungkusTanggal('#addModal', false);   // input tanggal di modal Add New Shipment
             var areaFilter = [];
             var plannerFilter = [];
             var createTglFilter = '';
+            var rentang = null;
             var distChannelFilter = [];
 
             // ========================================================
@@ -1280,7 +1321,7 @@ bungkusTanggal('#addModal', false);   // input tanggal di modal Add New Shipment
             const slaGudang = [160, 110, 130];
             const COL_W = [].concat(
                 [110, 125, 80, 120, 250],
-                [195, 195, 195],
+             [240, 195, 195],
                 blokGudang, blokGudang, blokGudang, blokGudang, blokGudang,
                 [180, 150, 150, 150, 180, 180, 180, 160, 130, 180],
                 [100, 160, 160, 110, 110, 110],
@@ -1310,6 +1351,8 @@ var table = $('#tablePlanner').DataTable({
             d.area_filter = areaFilter;
             d.dist_channel_filter = distChannelFilter;
             d.tanggal_shipment_filter = createTglFilter;
+            d.tgl_dari = rentang ? rentang.dari : '';
+d.tgl_sampai = rentang ? rentang.sampai : '';
             d.periode = periodeAktif;
             d._token = '{{ csrf_token() }}';
         },
@@ -1568,12 +1611,13 @@ table.on('xhr.dt', function(e, settings, json) {
                 loadImportDates();
             });
 
-            $('#filterPlanner').on('change', function() {
-                plannerFilter = $(this).val() || [];
-                table.draw();
-                loadAlertControl();
-                loadImportDates();
-            });
+$('#filterPlanner').on('change', function() {
+    plannerFilter = $(this).val() || [];
+    rentang = null;              // lepas filter 5 hari
+    table.search('').draw();     // kosongkan Search
+    loadAlertControl();
+    loadImportDates();
+});
 
             $('#filterDistChannel').on('change', function() {
                 distChannelFilter = $(this).val() || [];
@@ -1645,13 +1689,16 @@ table.on('xhr.dt', function(e, settings, json) {
                     fpImport.redraw();
                 });
             }
-
-            $('#btnResetTgl').on('click', function() {
-                fpImport.clear();
-            });
-
+        $('#btnResetTgl').on('click', function() {
+    rentang = null;
+    fpImport.clear();
+});
             loadImportDates();
 
+            // tambahkan ini
+            @if(session('import_tanggal'))
+            fpImport.setDate(@json(session('import_tanggal')), true);
+            @endif
             // ==========================================================
             // DIRTY TRACKING + SAVE ALL
             // ==========================================================
@@ -1858,9 +1905,10 @@ table.on('xhr.dt', function(e, settings, json) {
                             setTimeout(function() {
                                 $('.highlight-row').removeClass('highlight-row');
                             }, 8000);
-                     } else {
+              } else {
     loadAlertControl();
     loadImportDates();
+    window.muatDailyAlert(false);   // <-- tambah baris ini
     if (bermasalah.length === 0) {
         table.ajax.reload(null, false);
         Swal.fire({
@@ -1879,7 +1927,7 @@ table.on('xhr.dt', function(e, settings, json) {
                         updateUnsavedBadge();
                     });
             });
-
+setInterval(function() { loadAlertControl(); }, 15 * 60 * 1000);
             // ==========================================================
             // ALERT CONTROL: shipment belum keluar dari gudang terakhir
             // ==========================================================
@@ -1891,7 +1939,8 @@ table.on('xhr.dt', function(e, settings, json) {
                     dist_channel_filter: distChannelFilter
                 }, function(res) {
                     renderMissingFieldSummaryPlanner(res.missingSummary || {});
-                    renderAlertControlPlanner(res.alerts || []);
+renderAlertControlPlanner(res.alerts || []);
+// cekWajibIsi(res.alerts || []);   // <-- tambah inifelse
                 }).fail(function() {
                     $('#missingFieldSummary').html('<span class="badge gray">Gagal memuat</span>');
                     $('#alertControlList').html('<div class="p-2" style="color:#ef4444;">Gagal memuat data</div>');

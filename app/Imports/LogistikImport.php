@@ -2001,13 +2001,15 @@ private function hitungEstimasiShipments(array $shipments): void
     // =========================================================
     // SETELAH IMPORT
     // =========================================================
-    public function registerEvents(): array
-    {
-        return [
-            AfterImport::class => function () {
-                try {
-                    // hanya shipment yang benar-benar ditambah / diubah
-                    $shipments = array_map('strval', array_keys($this->touched));
+public function registerEvents(): array
+{
+    return [
+        AfterImport::class => function () {
+            try {
+                $this->pindahShipmentAwal();   // di sini, sebelum cek $shipments kosong
+
+                // hanya shipment yang benar-benar ditambah / diubah
+                $shipments = array_map('strval', array_keys($this->touched));
 
                     // cache sudah tidak dipakai, bebaskan memori
                     $this->shipCache = [];
@@ -2101,7 +2103,38 @@ $this->hitungEstimasiShipments($shipments);   // BARU
             }
         }
     }
+private function pindahShipmentAwal(): void
+{
+    $join = "a.no_shipment = lp.no_shipment
+             AND TRIM(a.tujuan) = TRIM(lp.tujuan)
+             AND a.tanggal_shipment = DATE(lp.tanggal_shipment)";
 
+    // hanya yang belum pindah DAN ketiga tanggalnya sudah diisi
+    $siap = "a.pindah_at IS NULL
+             AND a.tanggal_naik_logistik IS NOT NULL
+             AND a.rencana_kirim IS NOT NULL
+             AND a.tanggal_dpt_unit IS NOT NULL";
+
+    $hari  = "DATEDIFF(a.tanggal_dpt_unit, a.rencana_kirim)";
+    $batas = "(CASE WHEN UPPER(TRIM(lp.area)) IN ('JABODEBEK','JABODETABEK','BANTEN') THEN 0
+                    WHEN UPPER(TRIM(lp.area)) IN ('JAWA_BARAT','JAWA BARAT') THEN 1 ELSE 2 END)";
+
+    DB::update("UPDATE logistik_pengiriman lp JOIN shipment_awal a ON {$join} SET
+        lp.planner               = COALESCE(NULLIF(TRIM(a.planner),''), lp.planner),
+        lp.planning_point        = COALESCE(NULLIF(TRIM(a.planning_point),''), lp.planning_point),
+        lp.tanggal_naik_logistik = a.tanggal_naik_logistik,
+        lp.rencana_kirim         = a.rencana_kirim,
+        lp.tanggal_dpt_unit      = a.tanggal_dpt_unit,
+        lp.periode_shipment      = COALESCE(NULLIF(TRIM(lp.periode_shipment),''), DATE_FORMAT(a.tanggal_shipment, '%m-%Y')),
+        lp.ketersediaan_unit     = 'SUDAH DAPAT',
+        lp.lama_waktu_pencarian  = IF({$hari} > 0, CONCAT({$hari}, ' Hari 0 Menit'), '0 Menit'),
+        lp.sla_dapat_mobil       = IF({$hari} > {$batas}, 'Delay', 'On Time'),
+        lp.status_pengiriman     = IF({$hari} > {$batas}, 'Terlambat', 'Sudah Dapat')
+        WHERE {$siap}");
+
+    DB::update("UPDATE shipment_awal a JOIN logistik_pengiriman lp ON {$join}
+        SET a.pindah_at = NOW() WHERE {$siap}");
+}
     /**
      * 1) area kosong -> ikut area baris lain di no_shipment yang sama (kalau seragam)
      * 2) planner / pic_monitoring kosong -> isi dari master berdasarkan area

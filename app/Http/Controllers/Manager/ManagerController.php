@@ -1786,7 +1786,11 @@ $distChannels = $this->cachedListPasuruanManager('dist_channel_pasuruan');
     fn($v) => $v !== null && $v !== '' && $v !== []
 );
         $merged = new Request(array_merge($this->dashRequestPasuruan($request)->all(), $own));
-        $this->applyFilterPasuruan($query, $merged);
+       $this->applyFilterPasuruan($query, $merged, !$request->filled('exact_shipment'));
+
+if ($request->filled('exact_shipment')) {
+    $query->where('no_shipment_pasuruan', $request->input('exact_shipment'));
+}
 
         if ($request->filled('planner')) {
             $query->where('planner_pasuruan', $request->planner);
@@ -1950,6 +1954,10 @@ $estAdmin = $this->estimasiAdminPasuruanManager($r);   // BARU
 'kota'                     => $r->kota_pasuruan,   // BARU
 'ketersediaan_unit_badge'  => $this->badgeKetersediaanUnitPasuruanManager($r),
                 'mobil'                    => $r->mobil_pasuruan,
+                'ekpedisi'         => $r->ekspedisi_pasuruan,
+'total_do_qty_car' => $r->total_do_pasuruan,
+'qty_monitoring'   => $r->actual_delivery_quantity_pasuruan,
+'overstay_days'    => strip_tags($this->badgeOverstayPasuruanManager($r)),
                 'total_do'                 => $r->total_do_pasuruan,
                 'nilai_muatan_fmt'         => 'Rp ' . number_format($nilai, 0, ',', '.'),
                 'biaya_kirim_fmt'          => 'Rp ' . number_format($biaya, 0, ',', '.'),
