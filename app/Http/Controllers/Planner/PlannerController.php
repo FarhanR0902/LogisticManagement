@@ -1253,45 +1253,55 @@ public function inputAwal()
 {
     return view('planner.input_awal');
 }
+
 private function exportInputAwal(Request $request)
 {
-    $dc = $this->mapDistChannel();
-    $tgl = fn($v) => $v ? date('d-m-Y', strtotime($v)) : '';
+    $master = \App\Imports\ShipmentPlanningImport::master();
+    $tgl    = fn($v) => $v ? date('d-m-Y', strtotime($v)) : '';
 
- $data = [[
-    'Tanggal Shipment', 'Nama Planner', 'Planning Point', 'No Shipment', 'Tujuan', 'Dist Channel',
-    'Tanggal Terima Dari Admin', 'Rencana Kirim', 'Tanggal Dapat Unit', 'Ketersediaan Unit',
-]];
+    // filter multi-pilih dari halaman; kosong = semua
+    $cocok = function (string $key, array $nilai) use ($request) {
+        $pilih = (array) $request->input($key, []);
+        return !$pilih || array_intersect($pilih, $nilai ?: ['(Kosong)']);
+    };
 
-   $grup = DB::table('shipment_awal')
-    ->orderByRaw('tanggal_dpt_unit IS NOT NULL')
-    ->orderBy('tanggal_shipment')->orderBy('no_shipment')->orderBy('tujuan')
-    ->get()
-    ->groupBy('no_shipment');
+    $data = [[
+        'Tanggal Shipment', 'Nama Planner', 'Planning Point', 'No Shipment', 'Tujuan', 'Dist Channel', 'Area',
+        'Tanggal Terima Dari Admin', 'Rencana Kirim', 'Tanggal Dapat Unit', 'Ketersediaan Unit',
+    ]];
+
+    $grup = DB::table('shipment_awal')
+        ->orderByRaw('tanggal_dpt_unit IS NOT NULL')
+        ->orderBy('tanggal_shipment')->orderBy('no_shipment')->orderBy('tujuan')
+        ->get()
+        ->groupBy('no_shipment');
 
     foreach ($grup as $no => $g) {
         $first   = $g->first();
         $planner = $g->pluck('planner')->filter()->first();
-        $jenis   = $first->tanggal_dpt_unit ? 'sudah' : 'belum';
+        $dpt     = $g->pluck('tanggal_dpt_unit')->filter()->first();
+        $status  = $dpt ? 'SUDAH DAPAT' : 'BELUM DAPAT';
+        $info    = $this->infoTujuan($g, $master);
 
-        // ikut filter yang dipilih di halaman
-        if ($request->filled('planner') && $planner !== $request->input('planner')) continue;
-        if ($request->filled('jenis') && $jenis !== $request->input('jenis')) continue;
+        if (!$cocok('planner', array_filter([$planner]))
+            || !$cocok('dist_channel', $info['dist_channel'])
+            || !$cocok('area', $info['area'])
+            || !$cocok('jenis', [$status])) continue;
 
-       foreach ($g->pluck('tujuan')->unique()->values() as $i => $tujuan) {
-       $channel = $dc[\App\Imports\ShipmentPlanningImport::normalTujuan($tujuan)] ?? '';
+        foreach ($info['tujuan'] as $i => $tujuan) {
+            $satu = $this->infoTujuan($g->where('tujuan', $tujuan), $master);
+            $dc   = implode(', ', $satu['dist_channel']);
+            $area = implode(', ', $satu['area']);
 
-    $data[] = $i === 0
-        ? [
-            $tgl($first->tanggal_shipment), $planner,
-            $g->pluck('planning_point')->filter()->unique()->implode(', '),
-            (string) $no, $tujuan, $channel,
-            $tgl($first->tanggal_naik_logistik), $tgl($first->rencana_kirim),
-            $tgl($first->tanggal_dpt_unit),
-            $jenis === 'sudah' ? 'SUDAH DAPAT' : 'BELUM DAPAT',
-        ]
-        : ['', '', '', '', $tujuan, $channel, '', '', '', ''];
-}
+            $data[] = $i === 0
+                ? [
+                    $tgl($first->tanggal_shipment), $planner,
+                    $g->pluck('planning_point')->filter()->unique()->implode(', '),
+                    (string) $no, $tujuan, $dc, $area,
+                    $tgl($first->tanggal_naik_logistik), $tgl($first->rencana_kirim), $tgl($dpt), $status,
+                ]
+                : ['', '', '', '', $tujuan, $dc, $area, '', '', '', ''];
+        }
     }
 
     $export = new class($data) implements \Maatwebsite\Excel\Concerns\FromArray,
@@ -1306,27 +1316,52 @@ private function exportInputAwal(Request $request)
 
     return Excel::download($export, 'Input_Awal_' . date('Ymd_His') . '.xlsx');
 }
+
+
+/** tujuan, dist channel, area, dan alasan kalau channel kosong untuk 1 shipment */
+private function infoTujuan($g, $master): array
+{
+    $channel = $area = $masalah = [];
+
+    foreach ($g as $r) {
+        $m  = $master->get(\App\Imports\ShipmentPlanningImport::normalTujuan($r->tujuan));
+        $dc = $m?->dist_channel ?: trim((string) ($r->dist_channel ?? ''));
+
+        if ($dc !== '') $channel[] = $dc;
+        else $masalah[] = $m ? 'Channel kosong di master' : 'Tidak ada di master';
+
+        if ($m?->area) $area[] = $m->area;
+    }
+
+    return [
+        'tujuan'       => $g->pluck('tujuan')->unique()->values()->all(),
+        'dist_channel' => array_values(array_unique($channel)),
+        'area'         => array_values(array_unique($area)),
+        'masalah'      => array_values(array_unique($masalah)),
+    ];
+}
 /** [TUJUAN => dist_channel] dari master */
+
+/** [TUJUAN => dist_channel] dari master (dipakai juga oleh pindahkanAwal) */
 private function mapDistChannel(): array
 {
-    return DB::table('tujuanfillterr')->where('Div', 'HO Meruya')
-        ->whereRaw("TRIM(COALESCE(dist_channel,'')) <> ''")
-        ->get(['tujuan', 'dist_channel'])
-              ->mapWithKeys(fn($m) => [\App\Imports\ShipmentPlanningImport::normalTujuan($m->tujuan) => trim($m->dist_channel)])
-        ->all();
+    return \App\Imports\ShipmentPlanningImport::master()
+        ->map(fn($m) => $m->dist_channel)->filter()->all();
 }
+
 public function inputAwalData(Request $request)
 {
+        if ($request->boolean('pic'))    return $this->picInputAwal();
     if ($request->boolean('export')) return $this->exportInputAwal($request);
     if ($request->boolean('alert'))  return $this->alertInputAwal();
 
-    $dc = $this->mapDistChannel();
+    $master = \App\Imports\ShipmentPlanningImport::master();
 
     $rows = DB::table('shipment_awal')
         ->orderBy('tanggal_shipment')->orderBy('no_shipment')->orderBy('tujuan')
         ->get()
         ->groupBy('no_shipment')
-        ->map(function ($g) use ($dc) {
+        ->map(function ($g) use ($master) {
             $first = $g->first();
 
             return [
@@ -1335,19 +1370,30 @@ public function inputAwalData(Request $request)
                 'tanggal_shipment'      => $first->tanggal_shipment,
                 'planner'               => $g->pluck('planner')->filter()->first(),
                 'planning_point'        => $g->pluck('planning_point')->filter()->unique()->implode(', '),
-                               'tujuan'                => $g->pluck('tujuan')->unique()->values(),
-                'dist_channel'          => $g->pluck('tujuan')
-                    ->map(fn($t) => $dc[\App\Imports\ShipmentPlanningImport::normalTujuan($t)] ?? null)
-                    ->filter()->unique()->implode(', '),
                 'tanggal_naik_logistik' => $g->pluck('tanggal_naik_logistik')->filter()->first(),
                 'rencana_kirim'         => $g->pluck('rencana_kirim')->filter()->first(),
                 'tanggal_dpt_unit'      => $g->pluck('tanggal_dpt_unit')->filter()->first(),
-            ];
+                                'remarks'               => $g->pluck('remarks')->filter()->first(),
+                'last_update_at'        => $g->max('last_update_at'),
+            ] + $this->infoTujuan($g, $master);
         })
         ->sortBy(fn($r) => $r['tanggal_dpt_unit'] ? 1 : 0)
         ->values();
 
     return response()->json($rows);
+}
+
+private function picInputAwal()
+{
+    return response()->json(
+        DB::table('shipment_awal')
+            ->whereRaw("TRIM(COALESCE(planner,'')) <> ''")
+            ->selectRaw("planner,
+                COUNT(DISTINCT no_shipment) AS total,
+                COUNT(DISTINCT CASE WHEN tanggal_dpt_unit IS NOT NULL THEN no_shipment END) AS sudah,
+                MAX(last_update_at) AS last_update")
+            ->groupBy('planner')->orderBy('planner')->get()
+    );
 }
 private function alertInputAwal()
 {
@@ -1423,6 +1469,7 @@ public function simpanInputAwal(Request $request, $id)
 
     $tanggal = 'nullable|date_format:Y-m-d|after_or_equal:2020-01-01|before_or_equal:2100-12-31';
     $v = $request->validate([
+                'remarks'               => 'nullable|string|max:500',
         'planner'               => 'nullable|string|max:100',
         'tanggal_naik_logistik' => $tanggal,
         'rencana_kirim'         => $tanggal,
@@ -1435,7 +1482,7 @@ public function simpanInputAwal(Request $request, $id)
         return $this->gagal($request, ['Tanggal Dapat Unit tidak boleh dikosongkan, datanya sudah masuk Data Planner.']);
     }
 
-    $q->update($v + ['updated_at' => now()]);
+      $q->update($v + ['last_update_at' => now(), 'updated_at' => now()]);
     $pindah = $this->pindahkanAwal((string) $old->no_shipment);
 
     return response()->json(['success' => true, 'pindah' => $pindah]);
@@ -1462,6 +1509,7 @@ private function pindahkanAwal(string $no): int
             $sla = $this->hitungSla(new Request([
                 'rencana_kirim'    => $a->rencana_kirim ?: $row->rencana_kirim,
                 'tanggal_dpt_unit' => $a->tanggal_dpt_unit,
+                
                 'area'             => $row->area,
             ]));
 
@@ -1470,6 +1518,7 @@ private function pindahkanAwal(string $no): int
                 'planner'               => $a->planner,
                 'tanggal_naik_logistik' => $a->tanggal_naik_logistik,
                 'rencana_kirim'         => $a->rencana_kirim,
+                                'keterangan'            => $a->remarks,
                 'tanggal_dpt_unit'      => $a->tanggal_dpt_unit,
                 'lama_waktu_pencarian'  => $sla['lama_waktu_pencarian'],
                 'sla_dapat_mobil'       => $sla['sla_dapat_mobil'],
@@ -1497,6 +1546,254 @@ if ($channel = $dc[\App\Imports\ShipmentPlanningImport::normalTujuan($a->tujuan)
     }
 
     return $n;
+}
+// Ganti method analisaLoading() yang lama di PlannerController dengan ini.
+
+public function analisaLoading(Request $request)
+{
+    if (!$request->ajax()) {
+        $periodes = DB::table('logistik_pengiriman')
+            ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')->distinct()
+            ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+            ->pluck('periode_shipment');
+
+        return view('planner.analisa_loading', compact('periodes'));
+    }
+
+    $rows    = $this->filterPeriode(DB::table('logistik_pengiriman'), $request)->get();
+    $hariIni = date('Y-m-d');
+    $tgl     = fn($v) => $v ? date('Y-m-d', strtotime($v)) : null;
+    $detail  = [];
+    $belum   = [];
+
+    foreach ($rows->groupBy(fn($r) => trim((string) $r->no_shipment) ?: 'id' . $r->id) as $g) {
+        $satu = fn($c) => $g->pluck($c)->filter()->first();
+
+        $tglShipment = $tgl($g->pluck('tanggal_shipment')->filter()->min());
+        $adaGudang   = false;
+
+        foreach (self::GUDANG as $s => $gudang) {
+            $plan   = $tgl($satu("planning_loading{$s}"));
+            $tiba   = $tgl($satu("tanggal_tiba_gudang{$s}"));
+            $keluar = $tgl($satu("tanggal_keluar_gudang{$s}"));
+            if (!$plan && !$tiba && !$keluar) continue;
+            $adaGudang = true;
+
+            $jamTiba   = $satu("waktu_tiba_gudang{$s}");
+            $jamKeluar = $satu("waktu_keluar_gudang{$s}");
+
+            // telat muat & lead time: rumus yang sama dengan Data Planner
+            $info = $this->hitungGudang($tiba, $jamTiba, $keluar, $jamKeluar);
+            $jam  = $info
+                ? round(max(0, strtotime($keluar . ' ' . ($this->cleanTime($jamKeluar) ?: '00:00'))
+                    - strtotime($tiba . ' ' . ($this->cleanTime($jamTiba) ?: '00:00'))) / 3600, 2)
+                : null;
+
+            // telat datang: tanggal tiba dibandingkan tanggal planning
+            $belumDatang = $plan && !$tiba && !$keluar && $hariIni > $plan;
+
+            $detail[] = [
+                'no_shipment'  => (string) $g->first()->no_shipment,
+                'gudang'       => $gudang,
+                'tanggal_shipment' => $tglShipment,
+                'tujuan'       => $g->pluck('tujuan')->filter()->unique()->implode(', '),
+                'planner'      => $satu('planner'),
+                'ekspedisi'    => $satu('ekpedisi'),
+                'planning'     => $plan,
+                'tiba'         => $tiba,
+                'keluar'       => $keluar,
+                'jam_tiba'     => $this->cleanTime($jamTiba),
+                'jam_keluar'   => $this->cleanTime($jamKeluar),
+                'lead_time'    => $info['text'] ?? null,
+                'jam'          => $jam,
+                'kubik'        => $g->sum(fn($r) => (float) $r->total_kubik),
+                'tonase'       => $g->sum(fn($r) => (float) $r->total_tonase),
+                'telat_datang' => $belumDatang || ($plan && $tiba && $tiba > $plan),
+                'telat_muat'   => $info['delay'] ?? false,
+                'belum_datang' => $belumDatang,
+                'data_kurang'  => !$plan || (!$tiba && (bool) $keluar),
+                'reason'       => $satu("reason_gudang{$s}"),
+            ];
+        }
+
+        // belum diinput sama sekali di gudang mana pun
+        if (!$adaGudang) {
+            $belum[] = [
+                'gudang'           => 'Belum diinput',
+                'tanggal_shipment' => $tglShipment,
+                'planner'          => $satu('planner'),
+                'ekspedisi'        => $satu('ekpedisi'),
+                'planning'         => null,
+                'keluar'           => null,
+                'jam'              => null,
+                'telat_datang'     => false,
+                'telat_muat'       => false,
+            ];
+        }
+    }
+
+    return response()->json(['detail' => $detail, 'belum' => $belum]);
+}
+// Di LogistikController: GANTI method ringkasanUnitCustomer yang lama dengan 2 method ini
+
+public function ringkasanUnitCustomer(Request $request)
+{
+    // daftar periode yang memang ada datanya (terbaru di atas)
+    $periodeList = $this->batasPeriode(DB::table('logistik_pengiriman'))
+        ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')->distinct()
+        ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+        ->pluck('periode_shipment');
+
+    // default: bulan ini kalau ada datanya, kalau tidak periode terbaru
+    $periode = $periodeList->contains($request->periode) ? $request->periode
+        : ($periodeList->contains(date('m-Y')) ? date('m-Y') : $periodeList->first());
+
+    $noShipment = trim((string) $request->no_shipment);
+    $tujuan     = trim((string) $request->tujuan);
+
+    // cari No Shipment = semua periode. dash dummy supaya filter lama di URL tidak ikut
+    $request->merge([
+        'periode' => $noShipment !== '' ? $periodeList->all() : $periode,
+        'dash'    => ['_' => 1],
+    ]);
+
+    $cols = ['id', 'no_shipment', 'tujuan', 'dist_channel', 'area', 'planner', 'ekpedisi', 'rencana_kirim', 'tanggal_dpt_unit',
+        'tanggal_tiba', 'tanggal_bongkar', 'estimasi_tiba', 'sla_tiba', 'sla_bongkar'];
+    foreach ($this->gudangSuffixes() as $s) {
+        array_push($cols, "planning_loading{$s}", "tanggal_tiba_gudang{$s}", "tanggal_keluar_gudang{$s}");
+    }
+
+    $query = $this->baseFilteredQuery($request);
+    if ($noShipment !== '') $query->where('no_shipment', 'like', "%{$noShipment}%");
+    if ($tujuan !== '')     $query->where('tujuan', 'like', "%{$tujuan}%");
+    $rows  = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query))->get($cols);
+
+    $hari  = strtotime(date('Y-m-d'));
+    $ts    = fn($v) => trim((string) $v) === '' ? null : (strtotime(date('Y-m-d', strtotime($v))) ?: null);
+    $tepat = fn($v) => trim((string) $v) === '' ? null : in_array(strtoupper(trim($v)), ['ON TIME', 'ONTIME', 'H+0']);
+
+    foreach ($rows as $r) {
+        $posisi = strip_tags($this->badgeStatusPengiriman($r));   // sama dengan Data Logistik
+        $akhir  = fn($pre) => collect($this->gudangSuffixes())->map(fn($s) => $ts($r->{$pre . $s}))->filter()->max();
+
+        // tanggal tiba/bongkar yang sudah terisi menang atas status posisi
+        $r->tahap = match (true) {
+            (bool) $ts($r->tanggal_bongkar)     => 'selesai',
+            (bool) $ts($r->tanggal_tiba)        => 'bongkar',
+            $posisi === 'MENCARI UNIT'          => 'unit',
+            str_starts_with($posisi, 'DI GUDANG') => 'gudang',
+            $posisi === 'PERJALANAN KE TUJUAN'  => 'jalan',
+            default                             => 'ke_gudang',
+        };
+        $sejak = match ($r->tahap) {
+            'unit'      => $ts($r->rencana_kirim),
+            'ke_gudang' => $ts($r->tanggal_dpt_unit),
+            'gudang'    => $akhir('tanggal_tiba_gudang'),
+            'jalan'     => $akhir('tanggal_keluar_gudang'),
+            'bongkar'   => $ts($r->tanggal_tiba),
+            default     => null,
+        };
+        $r->posisi      = $posisi;
+        $r->umur        = $sejak ? max(0, (int) floor(($hari - $sejak) / 86400)) : 0;
+        $r->lewat       = !in_array($r->tahap, ['bongkar', 'selesai']) && $ts($r->estimasi_tiba) && $ts($r->estimasi_tiba) < $hari;
+        $r->ok_tiba     = $tepat($r->sla_tiba);
+        $r->ok_bongkar  = $tepat($r->sla_bongkar);
+    }
+
+    $persen = function ($c, $f) {
+        $isi = $c->filter(fn($r) => $r->$f !== null);
+        return $isi->count() ? round($isi->filter(fn($r) => $r->$f)->count() / $isi->count() * 100) . '%' : '-';
+    };
+
+    // daftar: filter tahap + pencarian, yang belum selesai & paling lama di atas
+    $daftar = $rows
+        ->when($request->tahap, fn($c) => $c->where('tahap', $request->tahap))
+        ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])
+        ->values();
+
+    $page  = max(1, (int) $request->input('page', 1));
+    $jmlHal = max(1, (int) ceil($daftar->count() / 25));
+    $page  = min($page, $jmlHal);
+
+    return view('ringkasan_unit_customer', [
+        'total'   => $rows->count(),
+        'jumlah'  => $rows->countBy('tahap'),
+        'lewat'   => $rows->where('lewat', true)->count(),
+        'slaTiba' => $persen($rows, 'ok_tiba'),
+        'slaBongkar' => $persen($rows, 'ok_bongkar'),
+        'items'   => $this->detailRingkasan($daftar->forPage($page, 25)),
+        'ditemukan' => $daftar->count(),
+        'page'    => $page,
+        'jmlHal'  => $jmlHal,
+        'periode' => $periode,
+        'periodeList' => $periodeList,
+        'areaList' => $this->cachedList('area'),
+        'channelList' => $this->cachedList('dist_channel'),
+    ]);
+}
+
+/** Data lengkap hanya untuk baris yang tampil di halaman ini */
+private function detailRingkasan($daftar)
+{
+    $full = $this->newQuery()->whereIn('id', $daftar->pluck('id'))->get()->keyBy('id');
+    $agg  = $this->newQuery()
+        ->whereIn('no_shipment', $daftar->pluck('no_shipment')->filter()->unique())
+        ->selectRaw("no_shipment, COALESCE(tujuan,'') AS tk, COUNT(*) AS jml_do,
+            SUM(nilai_muatan) AS nilai, MAX(biaya_kirim) AS biaya, SUM(kirim_kontribusi) AS kontribusi,
+            SUM(total_do_qty_car) AS qty, SUM(selisih_qty) AS selisih,
+            SUM(total_kubik) AS kubik, SUM(total_tonase) AS tonase")
+        ->groupBy('no_shipment', 'tk')->get()
+        ->keyBy(fn($g) => $g->no_shipment . '|' . $g->tk);
+
+    $rp    = fn($v) => $v ? 'Rp ' . number_format((float) $v, 0, ',', '.') : null;
+    $isi   = fn($a) => array_filter($a, fn($v) => $v !== null && $v !== '' && $v !== '-');
+    $angka = fn($v) => $v ? number_format((float) $v, 2, ',', '.') : null;
+
+    return $daftar->map(function ($d) use ($full, $agg, $rp, $isi, $angka) {
+        $r = $full[$d->id];
+        $g = $agg[$r->no_shipment . '|' . ($r->tujuan ?? '')] ?? null;
+        $biaya = $g ? (float) ($g->kontribusi ?? $g->biaya) : (float) $r->biaya_kirim;
+        $nilai = (float) ($g->nilai ?? $r->nilai_muatan);
+        $waktu = fn($t, $j = null) => $this->fmtDate($t) === '-' ? null
+            : $this->fmtDate($t) . ($j ? ' ' . $this->fmtWaktu($j) : '');
+
+        // alur: [judul, tanggal, keterangan]
+        $alur = [
+            ['Rencana kirim', $waktu($r->rencana_kirim), null],
+            ['Dapat unit', $waktu($r->tanggal_dpt_unit), $r->lama_waktu_pencarian],
+        ];
+        foreach (self::GUDANG as $s => $nama) {
+            $plan = $waktu($r->{"planning_loading{$s}"});
+            $tiba = $waktu($r->{"tanggal_tiba_gudang{$s}"}, $r->{"waktu_tiba_gudang{$s}"});
+            $out  = $waktu($r->{"tanggal_keluar_gudang{$s}"}, $r->{"waktu_keluar_gudang{$s}"});
+            if (!$plan && !$tiba && !$out) continue;
+            $alur[] = ["Tiba di {$nama}", $tiba, $plan ? "Planning {$plan}" : null];
+            $alur[] = ["Keluar {$nama}", $out, $r->{"reason_gudang{$s}"}];
+        }
+        $alur[] = ['Tiba di customer', $waktu($r->tanggal_tiba, $r->waktu_tiba), $r->reason_tiba];
+        $alur[] = ['Bongkar', $waktu($r->tanggal_bongkar, $r->waktu_bongkar), $r->reason_bongkar];
+
+        $d->alur = $alur;
+        $d->info = [
+            'Armada' => $isi([
+                'Ekspedisi' => $r->ekpedisi, 'Mobil' => $r->mobil, 'No Pol' => $r->no_pol, 'Driver' => $r->nama_driver,
+                'Kapal' => $r->nama_kapal, 'ETD' => $r->etd, 'ETA' => $r->eta,
+            ]),
+            'Muatan dan biaya' => $isi([
+                'Jumlah DO' => $g->jml_do ?? 1, 'Qty' => $g->qty ?? $r->total_do_qty_car,
+                'Selisih qty' => ($g && (float) $g->selisih) ? (float) $g->selisih : null,
+                'Nilai muatan' => $rp($nilai), 'Biaya kirim' => $rp($biaya),
+                'CR' => $nilai > 0 ? number_format($biaya / $nilai * 100, 2, ',', '.') . '%' : null,
+                'Kubik' => $angka($g->kubik ?? $r->total_kubik), 'Tonase' => $angka($g->tonase ?? $r->total_tonase),
+            ]),
+            'Lainnya' => $isi([
+                'Planner' => $r->planner, 'PIC monitoring' => $r->pic_monitoring, 'Channel' => $r->dist_channel,
+                'Kota' => $r->kota, 'Route' => $r->route, 'Estimasi tiba' => $waktu($r->estimasi_tiba),
+                'Remarks' => $r->remarks,
+            ]),
+        ];
+        return $d;
+    });
 }
 
 /** sekali jalan, untuk data yang sudah terlanjur nyangkut */
@@ -1582,7 +1879,7 @@ public function pindahkanSemuaAwal(): int
                 if ($b < $a) {                                                          // #2
                     $err[] = "Gudang {$nama}: waktu keluar lebih awal dari waktu tiba.";
                 } elseif (
-                    $ketat && ($b - $a) > 86400
+                    $ketat && $this->hitungGudang($tiba, $wTiba, $keluar, $wKeluar)['delay']
                     && trim((string) $request->input("reason_gudang{$s}")) === ''
                 ) {    // #4
                     $err[] = "Gudang {$nama}: Delay (lebih dari 24 jam), Reason Gudang wajib diisi.";
@@ -3321,23 +3618,29 @@ private function sembunyikanAwal($query, string $tabel = 'logistik_pengiriman')
      * Delay jika > 24 jam (1440 menit). Jam kosong dianggap 00:00.
      */
     private function hitungGudang($tglTiba, $wTiba, $tglKeluar, $wKeluar): ?array
-    {
-        if (empty($tglTiba) || empty($tglKeluar)) return null;
+{
+    if (empty($tglTiba) || empty($tglKeluar)) return null;
 
-        $awal  = strtotime(date('Y-m-d', strtotime($tglTiba))   . ' ' . ($this->cleanTime($wTiba)   ?: '00:00:00'));
-        $akhir = strtotime(date('Y-m-d', strtotime($tglKeluar)) . ' ' . ($this->cleanTime($wKeluar) ?: '00:00:00'));
+    $dTiba   = date('Y-m-d', strtotime($tglTiba));
+    $dKeluar = date('Y-m-d', strtotime($tglKeluar));
+    $jTiba   = $this->cleanTime($wTiba);
+    $jKeluar = $this->cleanTime($wKeluar);
 
-        $menit = max(0, intdiv($akhir - $awal, 60));
-        $hari  = intdiv($menit, 1440);
-        $jam   = intdiv($menit % 1440, 60);
-        $mnt   = $menit % 60;
+    $menit = max(0, intdiv(
+        strtotime($dKeluar . ' ' . ($jKeluar ?: '00:00')) - strtotime($dTiba . ' ' . ($jTiba ?: '00:00')),
+        60
+    ));
+    $hariTgl = max(0, (int) round((strtotime($dKeluar) - strtotime($dTiba)) / 86400));
+    $adaJam  = $jTiba && $jKeluar;   // jam harus lengkap, kalau tidak pakai tanggal
 
-        $text = trim(($hari ? "{$hari} Hari " : '') . ($jam ? "{$jam} Jam " : '') . "{$mnt} Menit");
+    $hari = intdiv($menit, 1440);
+    $jam  = intdiv($menit % 1440, 60);
+    $mnt  = $menit % 60;
 
-        return [
-            'text'  => $text,
-            'delay' => $menit > 1440,
-            'hari'  => $hari,
-        ];
-    }
+    return [
+        'text'  => trim(($hari ? "{$hari} Hari " : '') . ($jam ? "{$jam} Jam " : '') . "{$mnt} Menit"),
+        'delay' => $adaJam ? $menit > 1440 : $hariTgl >= 1,
+        'hari'  => $adaJam ? $hari : $hariTgl,
+    ];
+}
 }

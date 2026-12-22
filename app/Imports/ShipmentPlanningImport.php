@@ -18,18 +18,36 @@ class ShipmentPlanningImport implements ToCollection, WithHeadingRow
     public array $tanpaChannel = [];   // tujuan yang dist_channel-nya tidak ketemu
 
     /** samakan penulisan tujuan: spasi aneh/dobel dibuang, huruf besar */
-    public static function normalTujuan($v): string
+        public static function normalTujuan($v): string
     {
-        $v = str_replace("\xc2\xa0", ' ', (string) $v);
-        return mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $v)));
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtoupper((string) $v)) ?? '';
+    }
+ public static function master(): Collection
+    {
+        return DB::table('tujuanfillterr')->get()
+            ->groupBy(fn($m) => self::normalTujuan($m->tujuan))
+            ->map(function ($g) {
+                $meruya = $g->filter(fn($m) => self::normalTujuan($m->Div ?? '') === 'HOMERUYA');
+
+                // utamakan HO Meruya; Div lain dipakai hanya kalau isinya cuma satu macam
+                $ambil = function (string $kol) use ($g, $meruya) {
+                    $isi = fn($c) => $c->map(fn($m) => trim((string) ($m->$kol ?? '')))->filter()->unique()->values();
+                    if ($v = $isi($meruya)->first()) return $v;
+                    $lain = $isi($g);
+                    return $lain->count() === 1 ? $lain->first() : null;
+                };
+
+                return (object) [
+                    'dist_channel' => $ambil('dist_channel'),
+                    'area'         => $ambil('area'),
+                    'Planner'      => $meruya->pluck('Planner')->filter()->first(),
+                ];
+            });
     }
 
-    public function collection(Collection $rows)
+  public function collection(Collection $rows)
     {
-        $master = DB::table('tujuanfillterr')->where('Div', 'HO Meruya')->get()
-            // baris yang dist_channel-nya terisi ditaruh belakangan supaya menang di keyBy
-            ->sortBy(fn($m) => trim((string) $m->dist_channel) === '' ? 0 : 1)
-            ->keyBy(fn($m) => self::normalTujuan($m->tujuan));
+        $master = self::master();
 
         DB::transaction(function () use ($rows, $master) {
             foreach ($rows as $r) {
@@ -37,7 +55,6 @@ class ShipmentPlanningImport implements ToCollection, WithHeadingRow
             }
         });
     }
-
     private function simpanBaris($r, Collection $master): void
     {
         $no     = trim((string) ($r['no_shipment'] ?? ''));
@@ -101,13 +118,19 @@ class ShipmentPlanningImport implements ToCollection, WithHeadingRow
         $this->baru++;
     }
 
-    private function tanggal($v): ?Carbon
-    {
-        try {
-            if (is_numeric($v)) return Carbon::instance(Date::excelToDateTimeObject($v));
-            return $v ? Carbon::createFromFormat('m/d/Y', trim($v)) : null;
-        } catch (\Throwable $e) {
-            return null;
+   private function tanggal($v): ?Carbon
+{
+    if (is_numeric($v)) return Carbon::instance(Date::excelToDateTimeObject($v));
+
+    $v = trim((string) $v);
+    foreach (['d.m.Y', 'm/d/Y', 'd-m-Y', 'Y-m-d'] as $f) {
+        $d = \DateTime::createFromFormat('!' . $f, $v);
+        $e = \DateTime::getLastErrors();
+        if ($d && (!$e || (!$e['warning_count'] && !$e['error_count']))) {
+            return Carbon::instance($d);
         }
+    }
+    return null;
+
     }
 }

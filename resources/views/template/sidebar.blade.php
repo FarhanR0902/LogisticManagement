@@ -59,14 +59,39 @@ $currentRoute = request()->route()?->getName() ?? '';
     </a>
 </li>
 @endif
-
-{{-- ================= INPUT AWAL (multi role) ================= --}}
-@if(in_array($role, ['planner', 'spvplanner', 'spvmonitoring', 'manager', 'developer']))
+{{-- ================= DASHBOARD UNIT (dropdown) ================= --}}
+@if(in_array($role, ['sales', 'manager', 'spvplanner', 'spvmonitoring', 'planner', 'monitoring', 'developer']))
+@php
+    $unitAktif = request()->routeIs('planner.inputAwal', 'ringkasan.unitCustomer', 'planner.analisaLoading');
+@endphp
 <li>
-    <a href="{{ route('planner.inputAwal') }}"
-        class="{{ request()->routeIs('planner.inputAwal') ? 'active' : '' }}">
-        📝 ketersediaan Unit
+    <a href="javascript:void(0)"
+        onclick="toggleSubmenu('unitSubmenu', this)"
+        class="submenu-toggle {{ $unitAktif ? 'active' : '' }}">
+        <span>📊 Dashboard Unit</span>
+        <i class="arrow {{ $unitAktif ? 'open' : '' }}">▾</i>
     </a>
+
+    <ul class="submenu" id="unitSubmenu" style="display: {{ $unitAktif ? 'block' : 'none' }};">
+        <li>
+            <a href="{{ route('planner.inputAwal') }}"
+                class="{{ request()->routeIs('planner.inputAwal') ? 'active' : '' }}">
+                📝 Update Unit
+            </a>
+        </li>
+        <li>
+            <a href="{{ route('ringkasan.unitCustomer') }}"
+                class="{{ request()->routeIs('ringkasan.unitCustomer') ? 'active' : '' }}">
+                🚛 Ringkasan Unit ke Customer
+            </a>
+        </li>
+        <li>
+            <a href="{{ route('planner.analisaLoading') }}"
+                class="{{ request()->routeIs('planner.analisaLoading') ? 'active' : '' }}">
+                📈 Analisa Loading
+            </a>
+        </li>
+    </ul>
 </li>
 @endif
         {{-- ================= PLANNER ================= --}}

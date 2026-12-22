@@ -172,6 +172,8 @@ Route::get('/planner/daily-alert/export', [PlannerController::class, 'exportDail
         ->name('armada.delay');
     Route::get('/planner/belum-armada', [PlannerController::class, 'belumArmada'])
         ->name('planner.belum_armada');
+        Route::get('/planner/analisa-loading', [PlannerController::class, 'analisaLoading'])
+    ->name('planner.analisaLoading');
 
     Route::get('/planner/export', [PlannerController::class, 'exportPlannerReport'])
         ->name('planner.export');
@@ -415,6 +417,8 @@ Route::get('/pasuruan/tujuan/ontime', [PasuruanController::class, 'tujuanOntimeP
 Route::post('/pasuruan/data-ajax', [\App\Http\Controllers\PasuruanController::class, 'dataLogistikAjax'])
     ->name('pasuruan.dataAjax');
 Route::get('/datalogistik', [LogistikController::class, 'dataLogistik'])->name('logistik.page');
+Route::get('/ringkasan-unit-customer', [LogistikController::class, 'ringkasanUnitCustomer'])
+    ->name('ringkasan.unitCustomer');
 Route::get('/logistik/detail', [LogistikController::class, 'dataLogistikDetail'])->name('logistik.detail');
 Route::match(['get', 'post'], '/datalogistik/ajax', [LogistikController::class, 'dataLogistikAjax'])->name('logistik.ajax');
 Route::get('/pasuruan/data-logistik', [PasuruanController::class, 'dataLogistik'])->name('pasuruan.dataLogistik');

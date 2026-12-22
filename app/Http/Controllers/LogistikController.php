@@ -1133,7 +1133,206 @@ public function trendBulanan(Request $request)
             'data'            => $data,
         ]);
     }
+// Tempel di dalam class LogistikController
+// Di LogistikController: GANTI method ringkasanUnitCustomer yang lama dengan 2 method ini
 
+// Di LogistikController: GANTI method ringkasanUnitCustomer yang lama dengan 2 method ini
+
+public function ringkasanUnitCustomer(Request $request)
+{
+    // daftar periode yang memang ada datanya (terbaru di atas)
+    $periodeList = $this->batasPeriode(DB::table('logistik_pengiriman'))
+        ->whereNotNull('periode_shipment')->where('periode_shipment', '!=', '')->distinct()
+        ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+        ->pluck('periode_shipment');
+// default: bulan ini kalau ada datanya, kalau tidak periode terbaru
+$periode = $periodeList->intersect((array) $request->input('periode'))->values()->all()
+    ?: [$periodeList->contains(date('m-Y')) ? date('m-Y') : $periodeList->first()];
+
+$kata = array_filter(array_map('trim', preg_split('/[,;]+/', (string) $request->input('cari'))), 'strlen');
+
+$cols = ['id', 'no_shipment', 'tujuan', 'dist_channel', 'area', 'planner', 'ekpedisi', 'rencana_kirim', 'tanggal_dpt_unit',
+    'tanggal_tiba', 'tanggal_bongkar', 'estimasi_tiba', 'sla_tiba', 'sla_bongkar'];
+foreach ($this->gudangSuffixes() as $s) {
+    array_push($cols, "planning_loading{$s}", "tanggal_tiba_gudang{$s}", "tanggal_keluar_gudang{$s}");
+}
+
+// kalau search, cari di semua periode
+$asli = $request->query();
+$request->merge(['periode' => $kata ? $periodeList->all() : $periode]);
+$query = $this->baseFilteredQuery($request);
+$request->query->replace($asli); // supaya link kartu & halaman tetap bersih
+
+if ($kata) {
+    $query->where(function ($w) use ($kata) {
+        $tglKontrak = $this->dateExpr('contract_end_date');
+        foreach ($kata as $k) {
+            foreach (['no_shipment', 'customer_reference', 'sales_document', 'no_do'] as $kolom) {
+                $w->orWhere($kolom, 'like', "%{$k}%");
+            }
+            $w->orWhereRaw("DATE_FORMAT({$tglKontrak}, '%d-%m-%Y') LIKE ?", ["%{$k}%"]);
+        }
+    });
+}
+
+$rows = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query))->get($cols);
+
+
+    $hari  = strtotime(date('Y-m-d'));
+    $ts    = fn($v) => trim((string) $v) === '' ? null : (strtotime(date('Y-m-d', strtotime($v))) ?: null);
+    $tepat = fn($v) => trim((string) $v) === '' ? null : in_array(strtoupper(trim($v)), ['ON TIME', 'ONTIME', 'H+0']);
+
+    foreach ($rows as $r) {
+        $posisi = strip_tags($this->badgeStatusPengiriman($r));   // sama dengan Data Logistik
+        $akhir  = fn($pre) => collect($this->gudangSuffixes())->map(fn($s) => $ts($r->{$pre . $s}))->filter()->max();
+
+        // tanggal tiba/bongkar yang sudah terisi menang atas status posisi
+        $r->tahap = match (true) {
+            (bool) $ts($r->tanggal_bongkar)     => 'selesai',
+            (bool) $ts($r->tanggal_tiba)        => 'bongkar',
+            $posisi === 'MENCARI UNIT'          => 'unit',
+            str_starts_with($posisi, 'DI GUDANG') => 'gudang',
+            $posisi === 'PERJALANAN KE TUJUAN'  => 'jalan',
+            default                             => 'ke_gudang',
+        };
+        $sejak = match ($r->tahap) {
+            'unit'      => $ts($r->rencana_kirim),
+            'ke_gudang' => $ts($r->tanggal_dpt_unit),
+            'gudang'    => $akhir('tanggal_tiba_gudang'),
+            'jalan'     => $akhir('tanggal_keluar_gudang'),
+            'bongkar'   => $ts($r->tanggal_tiba),
+            default     => null,
+        };
+        $r->posisi      = $posisi;
+        $r->umur        = $sejak ? max(0, (int) floor(($hari - $sejak) / 86400)) : 0;
+        $r->lewat       = !in_array($r->tahap, ['bongkar', 'selesai']) && $ts($r->estimasi_tiba) && $ts($r->estimasi_tiba) < $hari;
+          $r->ok_tiba     = $tepat($r->sla_tiba);
+    $r->ok_bongkar  = $r->tahap === 'selesai' ? $tepat($r->sla_bongkar) : null;
+
+    }
+
+    $persen = function ($c, $f) {
+        $isi = $c->filter(fn($r) => $r->$f !== null);
+        return $isi->count() ? round($isi->filter(fn($r) => $r->$f)->count() / $isi->count() * 100) . '%' : '-';
+    };
+
+    // daftar: filter tahap + pencarian, yang belum selesai & paling lama di atas
+    $daftar = $rows
+        ->when($request->tahap, fn($c) => $c->where('tahap', $request->tahap))
+        ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])
+        ->values();
+
+    $page  = max(1, (int) $request->input('page', 1));
+    $jmlHal = max(1, (int) ceil($daftar->count() / 25));
+    $page  = min($page, $jmlHal);
+
+    return view('ringkasan_unit_customer', [
+        'total'   => $rows->count(),
+        'jumlah'  => $rows->countBy('tahap'),
+        'lewat'   => $rows->where('lewat', true)->count(),
+        'slaTiba' => $persen($rows, 'ok_tiba'),
+        'slaBongkar' => $persen($rows, 'ok_bongkar'),
+        'items'   => $this->detailRingkasan($daftar->forPage($page, 25)),
+        'ditemukan' => $daftar->count(),
+        'page'    => $page,
+        'jmlHal'  => $jmlHal,
+        'periode' => $periode,
+        'periodeList' => $periodeList,
+        'areaList' => $this->cachedList('area'),
+        'channelList' => $this->cachedList('dist_channel'),
+    ]);
+}
+
+/** Data lengkap hanya untuk baris yang tampil di halaman ini */
+private function detailRingkasan($daftar)
+{
+    $full = $this->newQuery()->whereIn('id', $daftar->pluck('id'))->get()->keyBy('id');
+    $agg  = $this->newQuery()
+        ->whereIn('no_shipment', $daftar->pluck('no_shipment')->filter()->unique())
+        ->selectRaw("no_shipment, COALESCE(tujuan,'') AS tk, COUNT(*) AS jml_do,
+            SUM(nilai_muatan) AS nilai, MAX(biaya_kirim) AS biaya, SUM(kirim_kontribusi) AS kontribusi,
+            SUM(total_do_qty_car) AS qty, SUM(selisih_qty) AS selisih,
+            SUM(total_kubik) AS kubik, SUM(total_tonase) AS tonase")
+        ->groupBy('no_shipment', 'tk')->get()
+        ->keyBy(fn($g) => $g->no_shipment . '|' . $g->tk);
+
+    $rp    = fn($v) => $v ? 'Rp ' . number_format((float) $v, 0, ',', '.') : null;
+    $isi   = fn($a) => array_filter($a, fn($v) => $v !== null && $v !== '' && $v !== '-');
+    $angka = fn($v) => $v ? number_format((float) $v, 2, ',', '.') : null;
+
+    return $daftar->map(function ($d) use ($full, $agg, $rp, $isi, $angka) {
+        $r = $full[$d->id];
+        $g = $agg[$r->no_shipment . '|' . ($r->tujuan ?? '')] ?? null;
+        $biaya = $g ? (float) ($g->kontribusi ?? $g->biaya) : (float) $r->biaya_kirim;
+        $nilai = (float) ($g->nilai ?? $r->nilai_muatan);
+        $waktu = fn($t, $j = null) => $this->fmtDate($t) === '-' ? null
+            : $this->fmtDate($t) . ($j ? ' ' . $this->fmtWaktu($j) : '');
+
+        // alur: [judul, tanggal, keterangan]
+        $alur = [
+            ['Rencana kirim', $waktu($r->rencana_kirim), null],
+            ['Dapat unit', $waktu($r->tanggal_dpt_unit), $r->lama_waktu_pencarian],
+        ];
+        foreach (self::GUDANG as $s => $nama) {
+            $plan = $waktu($r->{"planning_loading{$s}"});
+            $tiba = $waktu($r->{"tanggal_tiba_gudang{$s}"}, $r->{"waktu_tiba_gudang{$s}"});
+            $out  = $waktu($r->{"tanggal_keluar_gudang{$s}"}, $r->{"waktu_keluar_gudang{$s}"});
+            if (!$plan && !$tiba && !$out) continue;
+            $alur[] = ["Tiba di {$nama}", $tiba, $plan ? "Planning {$plan}" : null];
+            $alur[] = ["Keluar {$nama}", $out, $r->{"reason_gudang{$s}"}];
+        }
+        $alur[] = ['Tiba di customer', $waktu($r->tanggal_tiba, $r->waktu_tiba), $r->reason_tiba];
+        $alur[] = ['Bongkar', $waktu($r->tanggal_bongkar, $r->waktu_bongkar), $r->reason_bongkar];
+
+        $d->alur = $alur;
+        // total semua tujuan dalam 1 shipment, untuk CR shipment
+$semua       = $agg->filter(fn($x) => (string) $x->no_shipment === (string) $r->no_shipment);
+$biayaShip   = $semua->sum(fn($x) => (float) ($x->kontribusi ?? $x->biaya));
+$nilaiShip   = $semua->sum(fn($x) => (float) $x->nilai);
+$persenCr    = fn($b, $n) => $n > 0 ? number_format($b / $n * 100, 2, ',', '.') . '%' : '-';
+$keluarAkhir = collect($this->gudangSuffixes())
+    ->map(fn($s) => $r->{"tanggal_keluar_gudang{$s}"})->filter()->max();
+
+$d->x = [
+    'keluar'   => $waktu($keluarAkhir),
+    'tiba'     => $waktu($r->tanggal_tiba),
+    'bongkar'  => $waktu($r->tanggal_bongkar),
+    'estimasi' => $waktu($r->estimasi_tiba),
+    'overstay' => (int) $r->overstay_days,
+    'alasan'   => array_filter([$r->reason_tiba, $r->reason_bongkar]),
+    'kirim'    => [
+        'Qty terkirim'  => $g->qty ?? $r->total_do_qty_car ?? '-',
+        'Biaya kirim'   => $rp($biaya) ?? '-',
+        'Nilai barang'  => $rp($nilai) ?? '-',
+        'CR tujuan ini' => $persenCr($biaya, $nilai),
+        'CR shipment'   => $persenCr($biayaShip, $nilaiShip),
+    ],
+    'muat'     => [
+        'Kubik'  => [(float) ($g->kubik ?? $r->total_kubik), (float) $r->kubikasi],
+        'Tonase' => [(float) ($g->tonase ?? $r->total_tonase), (float) $r->tonase],
+    ],
+];
+        $d->info = [
+            'Armada' => $isi([
+                'Ekspedisi' => $r->ekpedisi, 'Mobil' => $r->mobil, 'No Pol' => $r->no_pol, 'Driver' => $r->nama_driver,
+                'Kapal' => $r->nama_kapal, 'ETD' => $r->etd, 'ETA' => $r->eta,
+            ]),
+            'Muatan dan biaya' => $isi([
+                'Jumlah DO' => $g->jml_do ?? 1, 'Qty' => $g->qty ?? $r->total_do_qty_car,
+                'Selisih qty' => ($g && (float) $g->selisih) ? (float) $g->selisih : null,
+                'Nilai muatan' => $rp($nilai), 'Biaya kirim' => $rp($biaya),
+                'CR' => $nilai > 0 ? number_format($biaya / $nilai * 100, 2, ',', '.') . '%' : null,
+                'Kubik' => $angka($g->kubik ?? $r->total_kubik), 'Tonase' => $angka($g->tonase ?? $r->total_tonase),
+            ]),
+            'Lainnya' => $isi([
+                'Planner' => $r->planner, 'PIC monitoring' => $r->pic_monitoring, 'Channel' => $r->dist_channel,
+                'Kota' => $r->kota, 'Route' => $r->route, 'Estimasi tiba' => $waktu($r->estimasi_tiba),
+                'Remarks' => $r->remarks,
+            ]),
+        ];
+        return $d;
+    });
+}
     public function dataLogistikDetail(Request $request)
     {
         $request->validate([
@@ -1180,6 +1379,7 @@ public function trendBulanan(Request $request)
     /** Filter dasar: hak akses + dropdown + dash[...] (tanpa search box) */
     private function baseFilteredQuery(Request $request)
     {
+        
         $query = $this->newQuery();
 
         $this->filterByDistChannel($query);
@@ -1188,6 +1388,9 @@ public function trendBulanan(Request $request)
         if ($request->filled('pic_monitoring')) {
             $query->where('pic_monitoring', $request->pic_monitoring);
         }
+        if ($request->filled('dist_channel')) {
+    $query->whereIn('dist_channel', (array) $request->dist_channel);
+}
 
         $areas = array_values(array_filter((array) $request->input('area', []), 'strlen'));
         if (!empty($areas)) {
