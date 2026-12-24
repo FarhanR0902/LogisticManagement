@@ -1205,7 +1205,7 @@ $rows = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query))->get($col
         };
         $r->posisi      = $posisi;
         $r->umur        = $sejak ? max(0, (int) floor(($hari - $sejak) / 86400)) : 0;
-        $r->lewat       = !in_array($r->tahap, ['bongkar', 'selesai']) && $ts($r->estimasi_tiba) && $ts($r->estimasi_tiba) < $hari;
+       $r->lewat = $r->tahap === 'jalan' && $ts($r->estimasi_tiba) && $ts($r->estimasi_tiba) < $hari;
           $r->ok_tiba     = $tepat($r->sla_tiba);
     $r->ok_bongkar  = $r->tahap === 'selesai' ? $tepat($r->sla_bongkar) : null;
 
@@ -1216,15 +1216,19 @@ $rows = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query))->get($col
         return $isi->count() ? round($isi->filter(fn($r) => $r->$f)->count() / $isi->count() * 100) . '%' : '-';
     };
 
-    // daftar: filter tahap + pencarian, yang belum selesai & paling lama di atas
-    $daftar = $rows
-        ->when($request->tahap, fn($c) => $c->where('tahap', $request->tahap))
-        ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])
-        ->values();
+$grup = $rows
+    ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])
+    ->groupBy(fn($r) => $r->no_shipment ?: 'id' . $r->id);
 
-    $page  = max(1, (int) $request->input('page', 1));
-    $jmlHal = max(1, (int) ceil($daftar->count() / 25));
-    $page  = min($page, $jmlHal);
+if ($request->tahap) {
+   $grup = $grup->filter(fn($g) => $g->contains(
+    fn($r) => $request->tahap === 'lewat' ? $r->lewat : $r->tahap === $request->tahap
+));
+}
+
+$page   = max(1, (int) $request->input('page', 1));
+$jmlHal = max(1, (int) ceil($grup->count() / 10));
+$page   = min($page, $jmlHal);
 
     return view('ringkasan_unit_customer', [
         'total'   => $rows->count(),
@@ -1232,8 +1236,8 @@ $rows = $this->newQuery()->whereIn('id', $this->groupIdsQuery($query))->get($col
         'lewat'   => $rows->where('lewat', true)->count(),
         'slaTiba' => $persen($rows, 'ok_tiba'),
         'slaBongkar' => $persen($rows, 'ok_bongkar'),
-        'items'   => $this->detailRingkasan($daftar->forPage($page, 25)),
-        'ditemukan' => $daftar->count(),
+      'items'     => $this->detailRingkasan($grup->forPage($page, 10)->flatten(1)->values()),
+'ditemukan' => $grup->count(),
         'page'    => $page,
         'jmlHal'  => $jmlHal,
         'periode' => $periode,
@@ -1262,6 +1266,9 @@ private function detailRingkasan($daftar)
 
     return $daftar->map(function ($d) use ($full, $agg, $rp, $isi, $angka) {
         $r = $full[$d->id];
+        if (!in_array($d->tahap, ['jalan', 'bongkar', 'selesai'])) {
+    $r->estimasi_tiba = null;
+}
         $g = $agg[$r->no_shipment . '|' . ($r->tujuan ?? '')] ?? null;
         $biaya = $g ? (float) ($g->kontribusi ?? $g->biaya) : (float) $r->biaya_kirim;
         $nilai = (float) ($g->nilai ?? $r->nilai_muatan);
@@ -1316,6 +1323,7 @@ $d->x = [
             'Armada' => $isi([
                 'Ekspedisi' => $r->ekpedisi, 'Mobil' => $r->mobil, 'No Pol' => $r->no_pol, 'Driver' => $r->nama_driver,
                 'Kapal' => $r->nama_kapal, 'ETD' => $r->etd, 'ETA' => $r->eta,
+                'Kategori' => $r->kategori_ekspedisi,
             ]),
             'Muatan dan biaya' => $isi([
                 'Jumlah DO' => $g->jml_do ?? 1, 'Qty' => $g->qty ?? $r->total_do_qty_car,
@@ -1382,7 +1390,9 @@ $d->x = [
         
         $query = $this->newQuery();
 
-        $this->filterByDistChannel($query);
+      if ($request->filled('dist_channel')) {                         // ⬅️ BARU
+    $query->where('dist_channel', $request->dist_channel);
+}
         $this->applyTanggalFilter($query, $request);
 
         if ($request->filled('pic_monitoring')) {
@@ -2475,7 +2485,15 @@ public function kpiCards(Request $request)
                 'estimasi_show' => $statusGudang['status'],
                 'alert_html' => '<span class="badge gray">-</span>',
             ];
-        }
+        }$posisi = strip_tags($this->badgeStatusPengiriman($r));
+
+// belum keluar gudang terakhir: estimasi dan alert disembunyikan
+if (empty($r->tanggal_tiba) && $posisi !== 'PERJALANAN KE TUJUAN') {
+    return [
+        'estimasi_show' => $posisi,
+        'alert_html'    => '<span class="badge gray">-</span>',
+    ];
+}
 
         $estimasi = !empty($r->estimasi_tiba) ? strtotime($r->estimasi_tiba) : null;
         $estimasiShow = $estimasi ? date('d-m-Y', $estimasi) : '-';

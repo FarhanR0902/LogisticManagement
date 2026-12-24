@@ -178,6 +178,16 @@ class LogistikImport implements ToCollection, WithHeadingRow, WithEvents, WithCa
         'sum_of_qty_do'      => 'total_do_qty_car',
         'sum_of_kubikasi2'   => 'total_kubik',
         'sum_of_tonase3'     => 'total_tonase',
+        // ===== format PERIODE BULAN =====
+'periode_bulan'         => 'periode_shipment',
+'planner_name'          => 'planner',
+'ship_to_party'         => 'tujuan',
+'channel'               => 'dist_channel',
+'shipping_type'         => 'mobil',
+'sum_of_kubikasi'       => 'total_kubik',
+'sum_of_tonase'         => 'total_tonase',
+'sum_of_value_so_fixed' => 'nilai_muatan',   // cadangan kalau Sum of NILAI DO tidak ada
+'total_qty_car'         => 'total_do_qty_car',
     ];
 
     private static $areaMap        = null;   // area => ['planner' => ..., 'pic' => ...]

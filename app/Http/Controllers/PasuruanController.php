@@ -934,6 +934,359 @@ private function sqlSelesaiKeluarPasuruan(): string
 
         return $query;
     }
+
+    public function ringkasanUnitCustomer(Request $request)
+{
+    $t = 'logistik_pengiriman_pasuruan';
+    $periodeList = DB::table($t)->whereNotNull('periode_shipment_pasuruan')->where('periode_shipment_pasuruan', '!=', '')
+        ->distinct()->orderByRaw('RIGHT(periode_shipment_pasuruan,4) DESC, LEFT(periode_shipment_pasuruan,2) DESC')
+        ->pluck('periode_shipment_pasuruan');
+    $periode = $periodeList->intersect((array) $request->input('periode'))->values()->all()
+        ?: [$periodeList->contains(date('m-Y')) ? date('m-Y') : $periodeList->first()];
+    $kata = array_filter(array_map('trim', preg_split('/[,;]+/', (string) $request->input('cari'))), 'strlen');
+
+    $q = DB::table($t);
+    $this->limitToUserChannel($q);
+    foreach (['area' => 'area_pasuruan', 'dist_channel' => 'dist_channel_pasuruan'] as $input => $kolom) {
+        if ($v = array_filter((array) $request->input($input))) $q->whereIn($kolom, $v);
+    }
+    if ($kata) {
+        $q->where(function ($w) use ($kata) {
+            foreach ($kata as $k) {
+                foreach (['no_shipment', 'customer_reference', 'sales_document', 'no_do', 'no_delivery'] as $c) {
+                    $w->orWhere("{$c}_pasuruan", 'like', "%{$k}%");
+                }
+                $w->orWhereRaw("DATE_FORMAT(contract_end_date_pasuruan, '%d-%m-%Y') LIKE ?", ["%{$k}%"]);
+            }
+        });
+    } else {
+        $q->whereIn('periode_shipment_pasuruan', $periode);
+    }
+
+    $rows = DB::table($t)->whereIn('id', $this->groupIdsQueryPasuruan($q))->get();
+    $hari = strtotime(date('Y-m-d'));
+    $ts = fn($v) => trim((string) $v) === '' ? null : (strtotime(date('Y-m-d', strtotime($v))) ?: null);
+    $tepat = fn($v) => trim((string) $v) === '' ? null : strtoupper(trim($v)) === 'ON TIME';
+    $akhir = fn($r, $f) => collect($this->gudangCols($f))->map(fn($c) => $ts($r->$c))->filter()->max();
+
+    foreach ($rows as $r) {
+        $r->posisi = strip_tags($this->badgeStatusPosisiMobilPasuruan($r));
+        $r->tahap = match (true) {
+            (bool) $ts($r->tanggal_bongkar_pasuruan) => 'selesai',
+            (bool) $ts($r->tanggal_tiba_pasuruan) => 'bongkar',
+            $r->posisi === 'MENCARI UNIT' => 'unit',
+            str_starts_with($r->posisi, 'DI GUDANG') => 'gudang',
+            $r->posisi === 'PERJALANAN KE TUJUAN' => 'jalan',
+            default => 'ke_gudang',
+        };
+        $sejak = match ($r->tahap) {
+            'unit' => $ts($r->rencana_kirim_pasuruan),
+            'ke_gudang' => $ts($r->tanggal_dpt_unit_pasuruan),
+            'gudang' => $akhir($r, 'tiba'),
+            'jalan' => $akhir($r, 'keluar'),
+            'bongkar' => $ts($r->tanggal_tiba_pasuruan),
+            default => null,
+        };
+        $r->umur = $sejak ? max(0, (int) floor(($hari - $sejak) / 86400)) : 0;
+    }
+
+    $daftar = $rows->when($request->tahap, fn($c) => $c->where('tahap', $request->tahap))
+        ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])->values();
+    $jmlHal = max(1, (int) ceil($daftar->count() / 25));
+    $page = min(max(1, (int) $request->input('page', 1)), $jmlHal);
+    $tampil = $daftar->forPage($page, 25);
+    $agg = $this->adminGroupAggPasuruan($tampil);
+    $tgl = fn($v) => $ts($v) ? date('d-m-Y', $ts($v)) : null;
+
+    $items = $tampil->map(function ($r) use ($agg, $tgl, $ts, $tepat, $hari) {
+        $g = $agg[$r->no_shipment_pasuruan . '|' . ($r->tujuan_pasuruan ?? '')] ?? null;
+        $alur = [['Rencana kirim', $tgl($r->rencana_kirim_pasuruan), null], ['Dapat unit', $tgl($r->tanggal_dpt_unit_pasuruan), null]];
+        foreach (ManagerController::GUDANG_PASURUAN as $nama => $c) {
+            $plan = $tgl($r->{$c['planning']});
+            $tiba = $tgl($r->{$c['tiba']});
+            $keluar = $tgl($r->{$c['keluar']});
+            if (!$plan && !$tiba && !$keluar) continue;
+            $alur[] = ["Tiba di {$nama}", $tiba, $plan ? "Planning {$plan}" : null];
+            $alur[] = ["Keluar {$nama}", $keluar, null];
+        }
+        $alur[] = ['Tiba di customer', $tgl($r->tanggal_tiba_pasuruan), $r->reason_waktu_tiba_pasuruan];
+        $alur[] = ['Bongkar', $tgl($r->tanggal_bongkar_pasuruan), $r->reason_waktu_bongkar_pasuruan];
+        $est = $ts($r->estimasi_tiba_pasuruan);
+
+        return (object) [
+            'tujuan' => $r->tujuan_pasuruan, 'no_shipment' => $r->no_shipment_pasuruan, 'area' => $r->area_pasuruan,
+            'tahap' => $r->tahap, 'posisi' => $r->posisi, 'umur' => $r->umur, 'alur' => $alur,
+            'lewat' => !in_array($r->tahap, ['bongkar', 'selesai']) && $est && $est < $hari,
+            'ok_tiba' => $tepat($r->sla_tiba_pasuruan),
+            'ok_bongkar' => $r->tahap === 'selesai' ? $tepat($r->sla_bongkar_pasuruan) : null,
+            'x' => [
+                'estimasi' => $tgl($r->estimasi_tiba_pasuruan),
+                'bongkar' => $tgl($r->tanggal_bongkar_pasuruan),
+                'alasan' => array_filter([$r->reason_waktu_tiba_pasuruan, $r->reason_waktu_bongkar_pasuruan]),
+            ],
+            'info' => [
+                'Armada' => array_filter(['Ekspedisi' => $r->ekspedisi_pasuruan, 'Mobil' => $r->mobil_pasuruan,
+                    'No Pol' => $r->no_pol_pasuruan, 'Driver' => $r->nama_driver_pasuruan]),
+                'Muatan dan biaya' => [
+                    'Jumlah DO' => $g->jml_do ?? 1,
+                    'Nilai muatan' => 'Rp ' . number_format((float) ($g->sum_nilai ?? $r->nilai_muatan_pasuruan), 0, ',', '.'),
+                ],
+                'Lainnya' => array_filter(['Planner' => $r->planner_pasuruan, 'PIC monitoring' => $r->pic_monitoring_pasuruan,
+                    'Channel' => $r->dist_channel_pasuruan, 'Route' => $r->route_pasuruan]),
+            ],
+        ];
+    });
+
+    return view('ringkasan_unit_customer', [
+        'total' => $rows->count(), 'jumlah' => $rows->countBy('tahap'), 'items' => $items,
+        'ditemukan' => $daftar->count(), 'page' => $page, 'jmlHal' => $jmlHal,
+        'periode' => $periode, 'periodeList' => $periodeList,
+        'areaList' => $this->cachedListPasuruan('area_pasuruan'),
+        'channelList' => $this->cachedListPasuruan('dist_channel_pasuruan'),
+    ]);
+}
+
+// ================= INPUT AWAL PASURUAN =================
+    // Tempel di dalam class PasuruanController, sebelum kurung tutup } paling bawah
+
+    private function cekRoleAwal(): void
+    {
+        abort_unless(in_array(auth()->user()?->role, ['admin_pasuruan', 'developer'], true), 403);
+    }
+
+    public function inputAwal()
+    {
+        $this->cekRoleAwal();
+        return view('planner.input_awal');   // blade yang sama dengan logistik
+    }
+
+    /** format JSON sama dengan PlannerController::inputAwalData() */
+    public function inputAwalData(Request $request)
+    {
+      $role = preg_replace('/[^a-z]/', '', strtolower((string) auth()->user()?->role));
+abort_unless(in_array($role, ['adminpasuruan', 'developer', 'manager', 'spvplanner', 'spvmonitoring'], true), 403);
+
+        if ($request->boolean('pic')) {
+            return response()->json(DB::table('logistik_pengiriman_pasuruan')
+                ->whereRaw("TRIM(COALESCE(planner_pasuruan,'')) <> ''")
+                ->selectRaw('planner_pasuruan AS planner,
+                    COUNT(DISTINCT no_shipment_pasuruan) AS total,
+                    COUNT(DISTINCT CASE WHEN tanggal_dpt_unit_pasuruan IS NOT NULL THEN no_shipment_pasuruan END) AS sudah,
+                    MAX(updated_at) AS last_update')
+                ->groupBy('planner_pasuruan')->orderBy('planner_pasuruan')->get());
+        }
+
+        $rows = $this->daftarAwal();
+
+        return $request->boolean('export') ? $this->exportAwal($request, $rows) : response()->json($rows);
+    }
+
+    private function daftarAwal(): \Illuminate\Support\Collection
+    {
+        $pp = \Illuminate\Support\Facades\Schema::hasColumn('logistik_pengiriman_pasuruan', 'planning_point_pasuruan') ? 'MAX(planning_point_pasuruan)' : 'NULL';
+        $pecah = fn($v) => array_values(array_filter(explode('|', (string) $v), 'strlen'));
+        $gabung = fn($c) => "GROUP_CONCAT(DISTINCT {$c} SEPARATOR '|')";
+
+        return DB::table('logistik_pengiriman_pasuruan')->whereRaw("TRIM(COALESCE(no_shipment_pasuruan,'')) <> ''")
+            ->selectRaw("MIN(id) AS id, no_shipment_pasuruan AS no_shipment,
+                DATE(MIN(tanggal_shipment_pasuruan)) AS tanggal_shipment,
+                MAX(planner_pasuruan) AS planner, {$pp} AS planning_point,
+                {$gabung('tujuan_pasuruan')} AS tujuan,
+                {$gabung('dist_channel_pasuruan')} AS dist_channel,
+                {$gabung('area_pasuruan')} AS area,
+                DATE(MAX(tanggal_terima_po_pasuruan)) AS tanggal_naik_logistik,
+                DATE(MAX(rencana_kirim_pasuruan)) AS rencana_kirim,
+                DATE(MAX(tanggal_dpt_unit_pasuruan)) AS tanggal_dpt_unit,
+                MAX(remarks_pasuruan) AS remarks,
+                MAX(updated_at) AS last_update_at")
+            ->groupBy('no_shipment_pasuruan')
+            ->orderByRaw('MAX(tanggal_dpt_unit_pasuruan) IS NOT NULL, MIN(tanggal_shipment_pasuruan)')
+            ->get()
+            ->map(function ($r) use ($pecah) {
+                $r->tujuan = $pecah($r->tujuan);
+                $r->dist_channel = $pecah($r->dist_channel);
+                $r->area = $pecah($r->area);
+                $r->masalah = $r->dist_channel ? [] : ['Channel kosong'];
+                return $r;
+            });
+    }
+
+    private function exportAwal(Request $request, \Illuminate\Support\Collection $rows)
+    {
+        $cocok = fn($key, array $nilai) => !($p = (array) $request->input($key, []))
+            || array_intersect($p, $nilai ?: ['(Kosong)']);
+        $tgl = fn($v) => $v ? date('d-m-Y', strtotime($v)) : '';
+
+        $data = [['Tanggal Shipment', 'Nama Planner', 'Planning Point', 'No Shipment', 'Tujuan', 'Dist Channel', 'Area',
+            'Tanggal Terima Dari Admin', 'Rencana Kirim', 'Tanggal Dapat Unit', 'Ketersediaan Unit', 'Remarks']];
+
+        foreach ($rows as $r) {
+            $status = $r->tanggal_dpt_unit ? 'SUDAH DAPAT' : 'BELUM DAPAT';
+            if (!$cocok('planner', array_filter([$r->planner])) || !$cocok('dist_channel', $r->dist_channel)
+                || !$cocok('area', $r->area) || !$cocok('jenis', [$status])) continue;
+
+            $data[] = [$tgl($r->tanggal_shipment), $r->planner, $r->planning_point, (string) $r->no_shipment,
+                implode(', ', $r->tujuan), implode(', ', $r->dist_channel), implode(', ', $r->area),
+                $tgl($r->tanggal_naik_logistik), $tgl($r->rencana_kirim), $tgl($r->tanggal_dpt_unit), $status, $r->remarks];
+        }
+
+        $file = new class($data) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
+            public function __construct(private array $d) {}
+            public function array(): array { return $this->d; }
+        };
+
+        return Excel::download($file, 'Input_Awal_Pasuruan_' . date('Ymd_His') . '.xlsx');
+    }
+
+    public function inputAwalImport(Request $request)
+    {
+        $this->cekRoleAwal();
+        $request->validate(['file' => 'required|mimes:xlsx,xls,csv']);
+        set_time_limit(0);
+        ini_set('memory_limit', '1G');
+
+        try {
+            $sheet = Excel::toArray(new class implements \Maatwebsite\Excel\Concerns\WithHeadingRow {}, $request->file('file'))[0] ?? [];
+            [$baru, $update, $dilewati] = $this->prosesImportAwal(collect($sheet));
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Import gagal: ' . mb_substr($e->getMessage(), 0, 200));
+        }
+        $this->bersihkanCacheAwal();
+
+        return back()->with('import_ok', "{$baru} DO baru, {$update} diperbarui, {$dilewati} dilewati.");
+    }
+
+    public function inputAwalSimpan(Request $request, $id)
+    {
+        $this->cekRoleAwal();
+        $v = $request->validate([
+            'planner'               => 'nullable|string|max:100',
+            'tanggal_naik_logistik' => 'nullable|date',
+            'rencana_kirim'         => 'nullable|date',
+            'tanggal_dpt_unit'      => 'nullable|date',
+            'remarks'               => 'nullable|string|max:500',
+        ]);
+        $no = DB::table('logistik_pengiriman_pasuruan')->where('id', $id)->value('no_shipment_pasuruan');
+        abort_unless($no, 404);
+
+        DB::table('logistik_pengiriman_pasuruan')->where('no_shipment_pasuruan', $no)->update([
+            'planner_pasuruan'           => $v['planner'] ?? null,
+            'tanggal_terima_po_pasuruan' => $v['tanggal_naik_logistik'] ?? null,
+            'rencana_kirim_pasuruan'     => $v['rencana_kirim'] ?? null,
+            'tanggal_dpt_unit_pasuruan'  => $v['tanggal_dpt_unit'] ?? null,
+            'remarks_pasuruan'           => $v['remarks'] ?? null,
+            'updated_at'                 => now(),
+        ]);
+        $this->bersihkanCacheAwal();
+
+        return response()->json(['success' => true]);
+    }
+
+    private function prosesImportAwal(\Illuminate\Support\Collection $rows): array
+    {
+        $t = 'logistik_pengiriman_pasuruan';
+        // kolom yang belum ada di tabel otomatis dilewati
+        $ada = array_flip(\Illuminate\Support\Facades\Schema::getColumnListing($t));
+        $baru = $update = $dilewati = 0;
+        $master = \App\Imports\ShipmentPlanningImport::master();
+        $teks = fn($r, ...$keys) => collect($keys)->map(fn($k) => trim((string) ($r[$k] ?? '')))->first(fn($v) => $v !== '');
+        $angka = fn($v) => is_numeric($v = str_replace([',', ' ', '%'], '', (string) $v)) ? (float) $v : null;
+
+        DB::transaction(function () use ($rows, $t, $master, $teks, $angka, $ada, &$baru, &$update, &$dilewati) {
+            $noDo = $rows->map(fn($r) => $teks($r, 'delivery_no'))->filter()->unique();
+            $noShip = $rows->map(fn($r) => $teks($r, 'shipment_number', 'no_shipment'))->filter()->unique();
+
+            $lama = [];
+            foreach ($noDo->chunk(1000) as $c) {
+                foreach (DB::table($t)->whereIn('no_delivery_pasuruan', $c->values())->get(['id', 'no_delivery_pasuruan']) as $x) {
+                    $lama[$x->no_delivery_pasuruan] = $x->id;
+                }
+            }
+            // isian manual shipment yang sudah ada, diturunkan ke DO baru
+            $isian = [];
+            foreach ($noShip->chunk(1000) as $c) {
+                foreach (DB::table($t)->whereIn('no_shipment_pasuruan', $c->values())->get([
+                    'no_shipment_pasuruan', 'planner_pasuruan', 'tanggal_terima_po_pasuruan',
+                    'rencana_kirim_pasuruan', 'tanggal_dpt_unit_pasuruan',
+                ]) as $x) {
+                    $isian[$x->no_shipment_pasuruan] ??= (array) $x;
+                }
+            }
+
+            $insert = [];
+            foreach ($rows as $r) {
+                $no = $teks($r, 'shipment_number', 'no_shipment');
+                $do = $teks($r, 'delivery_no');
+                $tujuan = $teks($r, 'ship_to_party', 'tujuan');
+                $tgl = $this->tanggalAwal($r['shipment_date'] ?? $r['tanggal_shipment'] ?? null);
+                if (!$no || !$do || !$tujuan || !$tgl) {
+                    $dilewati++;
+                    continue;
+                }
+
+                $data = [
+                    'planning_point_pasuruan'   => $teks($r, 'transportation_planning_point', 'planning_point'),
+                    'no_shipment_pasuruan'      => $no,
+                    'tanggal_shipment_pasuruan' => $tgl,
+                    'periode_shipment_pasuruan' => date('m-Y', strtotime($tgl)),
+                    'no_delivery_pasuruan'      => $do,
+                    'tujuan_pasuruan'           => $tujuan,
+                    'total_do_pasuruan'         => $angka($r['do_qty'] ?? ''),
+                    'updated_at'                => now(),
+                ];
+                $planner = $teks($r, 'planner', 'nama_planner');
+
+            if (isset($lama[$do])) {
+    // isian kosong di Excel tidak menimpa data lama
+    DB::table($t)->where('id', $lama[$do])->update(array_intersect_key(
+        array_filter($data, fn($v) => $v !== null) + ($planner ? ['planner_pasuruan' => $planner] : []),
+        $ada
+    ));
+    $update++;
+    continue;
+}
+
+                $m = $master->get(\App\Imports\ShipmentPlanningImport::normalTujuan($tujuan));
+                $turunan = $isian[$no] ?? [];
+                $insert[$do] = array_intersect_key($data + [
+                    'planner_pasuruan'           => $planner ?: ($turunan['planner_pasuruan'] ?? null),
+                    'tanggal_terima_po_pasuruan' => $turunan['tanggal_terima_po_pasuruan'] ?? null,
+                    'rencana_kirim_pasuruan'     => $turunan['rencana_kirim_pasuruan'] ?? null,
+                    'tanggal_dpt_unit_pasuruan'  => $turunan['tanggal_dpt_unit_pasuruan'] ?? null,
+                    'area_pasuruan'              => $m->area ?? null,
+                    'dist_channel_pasuruan'      => $m->dist_channel ?? null,
+                    'created_at'                 => now(),
+                ], $ada);
+            }
+
+            foreach (array_chunk(array_values($insert), 500) as $c) {
+                DB::table($t)->insert($c);
+            }
+            $baru = count($insert);
+        });
+
+        return [$baru, $update, $dilewati];
+    }
+
+    /** serial Excel, atau teks m/d/Y (format SAP), d-m-Y, d.m.Y, Y-m-d */
+    private function tanggalAwal($v): ?string
+    {
+        if (is_numeric($v)) return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($v)->format('Y-m-d');
+        foreach (['m/d/Y', 'd-m-Y', 'd.m.Y', 'Y-m-d'] as $f) {
+            $d = \DateTime::createFromFormat('!' . $f, trim((string) $v));
+            if ($d && $d->format('Y') >= 2020) return $d->format('Y-m-d');
+        }
+        return null;
+    }
+
+    private function bersihkanCacheAwal(): void
+    {
+        foreach (['planner_pasuruan', 'area_pasuruan', 'dist_channel_pasuruan', 'periode_shipment_pasuruan'] as $c) {
+            Cache::forget("pasuruan_list_{$c}");
+        }
+        Cache::forget('pasuruan_shipment_agg');
+    }
     // filter dasar: dipakai dashboard, halaman list KPI, dan AJAX tabel data
     private function applyBaseFilter($query, Request $request)
     {

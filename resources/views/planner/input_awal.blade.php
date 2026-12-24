@@ -1,6 +1,9 @@
 {{-- resources/views/planner/input_awal.blade.php --}}
 @include('template.sidebar')
-
+@php
+    $gabungan = in_array(preg_replace('/[^a-z]/', '', strtolower((string) auth()->user()?->role)),
+        ['manager', 'spvplanner', 'spvmonitoring'], true);
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -15,6 +18,7 @@
 *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
 body{background:#f8fafc}
 .isi{margin-left:260px;padding:30px;min-width:0}
+@if($gabungan) #fImport, #simpan { display:none !important; } @endif
 .judul{font-size:24px;font-weight:700;color:#1e293b;border-bottom:4px solid #0284c7;padding-bottom:4px}
 .kartu{background:#fff;border-radius:12px;padding:20px;box-shadow:0 4px 6px -1px rgba(0,0,0,.05)}
 .rk-card{flex:1;min-width:220px;background:#fff;border-radius:12px;padding:16px;cursor:pointer;border-left:6px solid}
@@ -69,14 +73,18 @@ body{background:#f8fafc}
     <div class="d-flex gap-2 flex-wrap mb-3">
         <button type="button" class="fbtn" data-col="1" data-label="Planner"><span>Planner</span>▾</button>
         <button type="button" class="fbtn" data-col="5" data-label="Dist Channel"><span>Dist Channel</span>▾</button>
-        <button type="button" class="fbtn" data-col="6" data-label="Area"><span>Area</span>▾</button>
+      <button type="button" class="fbtn" data-col="6" data-label="Area"><span>Area</span>▾</button>
+@if($gabungan)
+<button type="button" class="fbtn" data-col="13" data-label="Sumber"><span>Sumber</span>▾</button>
+@endif
+<button type="button" id="reset" class="btn btn-secondary btn-sm">Reset Filter</button>
         <button type="button" id="reset" class="btn btn-secondary btn-sm">Reset Filter</button>
     </div>
     <div class="kartu mb-3">
         <b>Last Update per PIC</b>
         <div style="max-height:220px;overflow:auto" class="mt-2">
             <table class="table table-sm text-nowrap" style="font-size:13px">
-                <thead><tr><th>PIC (Planner)</th><th>Total Shipment</th><th>Sudah Dapat Unit</th><th>Last Update</th></tr></thead>
+         <thead><tr><th>PIC (Planner)</th><th>Total Shipment</th><th>Sudah Dapat Unit</th><th>Last Update</th>@if($gabungan)<th>Sumber</th>@endif</tr></thead>
                 <tbody id="picBody"><tr><td colspan="4">Memuat...</td></tr></tbody>
             </table>
         </div>
@@ -108,8 +116,9 @@ body{background:#f8fafc}
 <script>
 $(function () {
        const FIELD = ['planner', 'tanggal_naik_logistik', 'rencana_kirim', 'tanggal_dpt_unit', 'remarks'];
-    const KOL = ['tanggal_shipment', 'planner', 'planning_point', 'no_shipment', 'tujuan', 'dist_channel', 'area',
-        'tanggal_naik_logistik', 'rencana_kirim', 'tanggal_dpt_unit', 'status', 'remarks', 'last_update_at'];
+  const GABUNGAN = @json($gabungan);
+const KOL = ['tanggal_shipment', 'planner', 'planning_point', 'no_shipment', 'tujuan', 'dist_channel', 'area',
+    'tanggal_naik_logistik', 'rencana_kirim', 'tanggal_dpt_unit', 'status', 'remarks', 'last_update_at', 'sumber'];
     const ubah = new Set();
     const F = {};   // { nomorKolom: Set(nilai terpilih) }
     const esc = s => $('<div>').text(s ?? '').html().replace(/"/g, '&quot;');
@@ -248,14 +257,15 @@ $(function () {
         tandai();
     });
 
-      function muatPic() {
-        $.getJSON("{{ route('planner.inputAwal.data') }}", { pic: 1 }, function (res) {
-            $('#picBody').html(res.map(p => `<tr>
-                <td>${esc(p.planner)}</td><td>${p.total}</td><td>${p.sudah}</td>
-                <td>${p.last_update ? waktu(p.last_update) : '<span class="text-muted">belum ada update</span>'}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="text-center">Tidak ada data</td></tr>');
-        }).fail(() => $('#picBody').html('<tr><td colspan="4">Gagal memuat</td></tr>'));
-    }
+function muatPic() {
+    $.getJSON("{{ route('planner.inputAwal.data') }}", { pic: 1 }, function (res) {
+        $('#picBody').html(res.map(p => `<tr>
+            <td>${esc(p.planner)}</td><td>${p.total}</td><td>${p.sudah}</td>
+            <td>${p.last_update ? waktu(p.last_update) : '<span class="text-muted">belum ada update</span>'}</td>
+            ${GABUNGAN ? `<td>${esc(p.sumber)}</td>` : ''}
+        </tr>`).join('') || '<tr><td colspan="5" class="text-center">Tidak ada data</td></tr>');
+    }).fail(() => $('#picBody').html('<tr><td colspan="5">Gagal memuat</td></tr>'));
+}
     muatPic();
         const hitung = () => $('#simpan').prop('disabled', !ubah.size).find('.badge').text(ubah.size);
 

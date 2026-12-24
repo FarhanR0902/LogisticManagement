@@ -1225,6 +1225,7 @@ public function exportDailyAlert(Request $request)
 }
 public function importDailyAlert(Request $request)
 {
+    if ($p = $this->pasuruan()) return $p->inputAwalImport($request);
     $file = $request->file('file');
     if (!$file || !in_array(strtolower($file->getClientOriginalExtension()), ['xlsx', 'xls', 'csv'])) {
         return back()->with('error', 'Pilih file .xlsx, .xls, atau .csv.');
@@ -1251,6 +1252,7 @@ public function importDailyAlert(Request $request)
 }
 public function inputAwal()
 {
+     if ($p = $this->pasuruan()) return $p->inputAwal();
     return view('planner.input_awal');
 }
 
@@ -1351,6 +1353,56 @@ private function mapDistChannel(): array
 
 public function inputAwalData(Request $request)
 {
+    if ($p = $this->pasuruan()) return $p->inputAwalData($request);   // hanya Pasuruan
+
+    if ($this->lihatGabungan() && !$request->boolean('export')) {
+        return $this->gabungInputAwal($request);
+    }
+
+    return $this->dataInputAwalKantor($request);                      // hanya planner
+}
+
+private function lihatGabungan(): bool
+{
+    $role = preg_replace('/[^a-z]/', '', strtolower((string) auth()->user()?->role));
+
+    return in_array($role, ['manager', 'spvplanner', 'spvmonitoring'], true);
+}
+
+private function gabungInputAwal(Request $request)
+{
+    $kantor = collect($this->dataInputAwalKantor($request)->getData(true))
+        ->map(fn($r) => $r + ['sumber' => 'HO']);
+
+   $pas = $request->boolean('alert')
+    ? collect()
+    : collect(app(\App\Http\Controllers\PasuruanController::class)
+            ->inputAwalData($request)->getData(true))
+        ->map(fn($r) => $r + ['sumber' => 'PASURUAN']);
+
+    $data = $kantor->concat($pas);
+
+    if ($request->boolean('pic')) {
+        // planner yang sama di dua sumber dijadikan 1 baris
+      $data = $data->groupBy('planner')->map(fn($g, $nama) => [
+    'planner'     => $nama,
+    'total'       => $g->sum('total'),
+    'sudah'       => $g->sum('sudah'),
+    'last_update' => $g->max('last_update'),
+    'sumber'      => $g->pluck('sumber')->unique()->implode(', '),
+])->sortBy('planner');
+    } elseif ($request->boolean('alert')) {
+        $data = $data->sortByDesc('umur');
+    } else {
+        $data = $data->sortBy(fn($r) => [empty($r['tanggal_dpt_unit']) ? 0 : 1, $r['tanggal_shipment'] ?? '']);
+    }
+
+    return response()->json($data->values());
+}
+
+public function dataInputAwalKantor(Request $request)
+{
+    if ($p = $this->pasuruan()) return $p->dataInputAwalKantor($request);
         if ($request->boolean('pic'))    return $this->picInputAwal();
     if ($request->boolean('export')) return $this->exportInputAwal($request);
     if ($request->boolean('alert'))  return $this->alertInputAwal();
@@ -1462,11 +1514,14 @@ public function isiPeriodeKosong(): int
 }
 public function simpanInputAwal(Request $request, $id)
 {
+      if ($p = $this->pasuruan()) return $p->inputAwalSimpan($request, $id);
     $old = DB::table('shipment_awal')->where('id', $id)->first();
     if (!$old) {
         return $this->gagal($request, ['Data tidak ditemukan. Refresh halaman.'], 404);
     }
-
+if ($this->lihatGabungan()) {
+    return $this->gagal($request, ['Akun ini hanya bisa melihat Input Awal.'], 403);
+}
     $tanggal = 'nullable|date_format:Y-m-d|after_or_equal:2020-01-01|before_or_equal:2100-12-31';
     $v = $request->validate([
                 'remarks'               => 'nullable|string|max:500',
@@ -1477,8 +1532,8 @@ public function simpanInputAwal(Request $request, $id)
     ]);
 
     $q = DB::table('shipment_awal')->where('no_shipment', $old->no_shipment);
-
-    if (empty($v['tanggal_dpt_unit']) && (clone $q)->whereNotNull('pindah_at')->exists()) {
+if (empty($v['tanggal_dpt_unit'])
+    && (clone $q)->whereNotNull('pindah_at')->whereNotNull('tanggal_dpt_unit')->exists()) {
         return $this->gagal($request, ['Tanggal Dapat Unit tidak boleh dikosongkan, datanya sudah masuk Data Planner.']);
     }
 
@@ -3611,6 +3666,12 @@ private function sembunyikanAwal($query, string $tabel = 'logistik_pengiriman')
                 AND TRIM(sa.tujuan) = TRIM({$tabel}.tujuan)
                 AND sa.tanggal_shipment = DATE({$tabel}.tanggal_shipment)");
     });
+}
+private function pasuruan(): ?\App\Http\Controllers\PasuruanController
+{
+    return auth()->user()?->role === 'admin_pasuruan'
+        ? app(\App\Http\Controllers\PasuruanController::class)
+        : null;
 }
 
     /**

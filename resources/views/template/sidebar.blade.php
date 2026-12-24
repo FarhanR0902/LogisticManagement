@@ -60,9 +60,10 @@ $currentRoute = request()->route()?->getName() ?? '';
 </li>
 @endif
 {{-- ================= DASHBOARD UNIT (dropdown) ================= --}}
-@if(in_array($role, ['sales', 'manager', 'spvplanner', 'spvmonitoring', 'planner', 'monitoring', 'developer']))
+@if(in_array($role, ['sales', 'manager', 'spvplanner', 'spvmonitoring', 'planner', 'monitoring', 'admin_pasuruan', 'developer']))
 @php
-    $unitAktif = request()->routeIs('planner.inputAwal', 'ringkasan.unitCustomer', 'planner.analisaLoading');
+    $unitAktif = request()->routeIs('planner.inputAwal', 'ringkasan.unitCustomer', 'pasuruan.ringkasan', 'planner.analisaLoading');
+    $ruteRingkasan = $role === 'admin_pasuruan' ? 'pasuruan.ringkasan' : 'ringkasan.unitCustomer';
 @endphp
 <li>
     <a href="javascript:void(0)"
@@ -80,8 +81,8 @@ $currentRoute = request()->route()?->getName() ?? '';
             </a>
         </li>
         <li>
-            <a href="{{ route('ringkasan.unitCustomer') }}"
-                class="{{ request()->routeIs('ringkasan.unitCustomer') ? 'active' : '' }}">
+            <a href="{{ route($ruteRingkasan) }}"
+                class="{{ request()->routeIs($ruteRingkasan) ? 'active' : '' }}">
                 🚛 Ringkasan Unit ke Customer
             </a>
         </li>

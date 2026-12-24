@@ -195,14 +195,14 @@ Route::get('/planner/daily-alert/export', [PlannerController::class, 'exportDail
 
     Route::post('/autosave-row/{id}', [PlannerController::class, 'autosaveRow']);
 });
-Route::middleware(['auth', 'role:planner,spvplanner,spvmonitoring,manager,developer'])
-    ->prefix('planner/planner')
-    ->group(function () {
-        Route::post('/daily-alert/import', [PlannerController::class, 'importDailyAlert'])->name('planner.dailyAlert.import');
-        Route::get('/input-awal', [PlannerController::class, 'inputAwal'])->name('planner.inputAwal');
-        Route::get('/input-awal/data', [PlannerController::class, 'inputAwalData'])->name('planner.inputAwal.data');
-        Route::post('/input-awal/{id}', [PlannerController::class, 'simpanInputAwal'])->name('planner.inputAwal.simpan');
-    });
+
+
+Route::middleware('auth')->controller(PlannerController::class)->group(function () {
+    Route::get('/input-awal', 'inputAwal')->name('planner.inputAwal');
+    Route::get('/input-awal/data', 'inputAwalData')->name('planner.inputAwal.data');
+    Route::post('/input-awal/simpan/{id}', 'simpanInputAwal')->name('planner.inputAwal.simpan');
+    Route::post('/daily-alert/import', 'importDailyAlert')->name('planner.dailyAlert.import');
+});
 /*
 |--------------------------------------------------------------------------
 | MONITORING
@@ -416,6 +416,8 @@ Route::get('/pasuruan/tujuan/ontime', [PasuruanController::class, 'tujuanOntimeP
     ->name('pasuruan.tujuan.ontime');
 Route::post('/pasuruan/data-ajax', [\App\Http\Controllers\PasuruanController::class, 'dataLogistikAjax'])
     ->name('pasuruan.dataAjax');
+    Route::get('/pasuruan/ringkasan-unit-customer', [\App\Http\Controllers\PasuruanController::class, 'ringkasanUnitCustomer'])
+    ->name('pasuruan.ringkasan');
 Route::get('/datalogistik', [LogistikController::class, 'dataLogistik'])->name('logistik.page');
 Route::get('/ringkasan-unit-customer', [LogistikController::class, 'ringkasanUnitCustomer'])
     ->name('ringkasan.unitCustomer');
