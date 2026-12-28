@@ -57,20 +57,21 @@ class SalesController extends Controller
         'MT - Ecommerce',
     ];
 
-    /** Nilai dist_channel efektif: user modern_market dikunci, lainnya ikut session. */
-    private function resolveDistChannel()
-    {
-        $u = auth()->user();
+private function resolveDistChannel()
+{
+    $u = auth()->user();
 
-        if ($u && (
-            strtolower((string) $u->username) === 'modern_market'
-            || strtoupper((string) $u->dist_channel) === 'MODERN_MARKET'
-        )) {
-            return 'MODERN_MARKET';
-        }
-
-        return session('dist_channel');
+    if ($u && (strtolower((string) $u->username) === 'modern_market'
+        || strtoupper((string) $u->dist_channel) === 'MODERN_MARKET')) {
+        return 'MODERN_MARKET';
     }
+
+    if ($u && strtolower(trim((string) $u->role)) === 'sales') {
+        return trim((string) $u->dist_channel) ?: '__KOSONG__';
+    }
+
+    return session('dist_channel');
+}
     private function scopeDistChannel($query, string $col)
     {
         $v = $this->resolveDistChannel();
