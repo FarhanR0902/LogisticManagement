@@ -1129,17 +1129,25 @@ class PlannerController extends Controller
     {
         $today  = now()->startOfDay();
         $filled = fn($v) => trim((string) $v) !== '';
-
-        $kolom = ['no_shipment', 'tujuan', 'planner', 'planning_point', 'tanggal_shipment', 'tanggal_dpt_unit'];
+        $kolom = [
+            'no_shipment',
+            'tujuan',
+            'planner',
+            'planning_point',
+            'tanggal_shipment',
+            'tanggal_dpt_unit',
+            'dist_channel'
+        ];
+        // $kolom = ['no_shipment', 'tujuan', 'planner', 'planning_point', 'tanggal_shipment', 'tanggal_dpt_unit'];
         foreach ($this->gudangCycles() as $cycle) {
             $kolom = array_merge($kolom, $cycle);
         }
 
         $data = $this->sembunyikanAwal(DB::table('logistik_pengiriman'))
             ->whereRaw("TRIM(COALESCE(no_shipment,'')) <> ''")
-->get($kolom)
-->filter(fn($r) => $this->cocokChannel($r->dist_channel))   // tambahkan ini
-->groupBy(fn($r) => trim((string) $r->no_shipment))
+            ->get($kolom)
+            ->filter(fn($r) => $this->cocokChannel($r->dist_channel))   // tambahkan ini
+            ->groupBy(fn($r) => trim((string) $r->no_shipment))
             ->map(function ($group, $no) use ($today, $filled) {
                 // gudang terakhir yang terpakai (sama dengan Alert Control)
                 $terakhir = null;
@@ -1286,10 +1294,10 @@ class PlannerController extends Controller
             'Ketersediaan Unit',
         ]];
 
-         $grup = $this->awalRows(DB::table('shipment_awal')
+        $grup = $this->awalRows(DB::table('shipment_awal')
             ->orderByRaw('tanggal_dpt_unit IS NOT NULL')
             ->orderBy('tanggal_shipment')->orderBy('no_shipment')->orderBy('tujuan'))
-        ->groupBy('no_shipment');
+            ->groupBy('no_shipment');
 
         foreach ($grup as $no => $g) {
             $first   = $g->first();
@@ -1425,40 +1433,44 @@ class PlannerController extends Controller
 
 
     /** channel yang dikunci, null = tidak dikunci */
-   /** channel yang dikunci, null = tidak dikunci */
-private function channelSales(): ?array
-{
-    $u = auth()->user();
-    if (!$u) return null;
+    /** channel yang dikunci, null = tidak dikunci */
+    private function channelSales(): ?array
+    {
+        $u = auth()->user();
+        if (!$u) return null;
 
-    if (strtolower((string) $u->username) === 'modern_market'
-        || strtoupper((string) $u->dist_channel) === 'MODERN_MARKET') {
-        return ['MODERN_MARKET'];
+        if (
+            strtolower((string) $u->username) === 'modern_market'
+            || strtoupper((string) $u->dist_channel) === 'MODERN_MARKET'
+        ) {
+            return ['MODERN_MARKET'];
+        }
+
+        if (strtolower(trim((string) $u->role)) !== 'sales') return null;
+
+        $v = session('dist_channel') ?: $u->dist_channel;
+
+        return array_values(array_filter(
+            array_map(fn($x) => strtoupper(trim((string) $x)), (array) $v),
+            'strlen'
+        ));
     }
 
-    if (strtolower(trim((string) $u->role)) !== 'sales') return null;
+    private function cocokChannel(?string $dc): bool
+    {
+        $list = $this->channelSales();
+        if ($list === null) return true;
 
-    $v = session('dist_channel') ?: $u->dist_channel;
+        $dc = strtoupper(trim((string) $dc));
+        $mm = ['MT - MINIMARKET', 'MT - SUPERMARKET', 'MT - LOKAL', 'MT - HYPERMARKET', 'MT - ECOMMERCE'];
 
-    return array_values(array_filter(
-        array_map(fn($x) => strtoupper(trim((string) $x)), (array) $v), 'strlen'));
-}
-
-private function cocokChannel(?string $dc): bool
-{
-    $list = $this->channelSales();
-    if ($list === null) return true;
-
-    $dc = strtoupper(trim((string) $dc));
-    $mm = ['MT - MINIMARKET', 'MT - SUPERMARKET', 'MT - LOKAL', 'MT - HYPERMARKET', 'MT - ECOMMERCE'];
-
-    foreach ($list as $c) {
-        if ($c === 'ALL' || $c === $dc) return true;
-        if ($c === 'MT' && str_starts_with($dc, 'MT -')) return true;
-        if ($c === 'MODERN_MARKET' && in_array($dc, $mm, true)) return true;
+        foreach ($list as $c) {
+            if ($c === 'ALL' || $c === $dc) return true;
+            if ($c === 'MT' && str_starts_with($dc, 'MT -')) return true;
+            if ($c === 'MODERN_MARKET' && in_array($dc, $mm, true)) return true;
+        }
+        return false;
     }
-    return false;
-}
 
     private function awalRows($query)
     {
@@ -1481,9 +1493,9 @@ private function cocokChannel(?string $dc): bool
 
         $master = \App\Imports\ShipmentPlanningImport::master();
 
-          $rows = $this->awalRows(DB::table('shipment_awal')
+        $rows = $this->awalRows(DB::table('shipment_awal')
             ->orderBy('tanggal_shipment')->orderBy('no_shipment')->orderBy('tujuan'))
-        ->groupBy('no_shipment')
+            ->groupBy('no_shipment')
             ->map(function ($g) use ($master) {
                 $first = $g->first();
 
@@ -1507,25 +1519,25 @@ private function cocokChannel(?string $dc): bool
     }
 
     private function picInputAwal()
-{
-    return response()->json(
-        $this->awalRows(DB::table('shipment_awal'))
-            ->filter(fn($r) => trim((string) $r->planner) !== '')
-            ->groupBy('planner')->sortKeys()
-            ->map(fn($g, $nama) => [
-                'planner'     => $nama,
-                'total'       => $g->pluck('no_shipment')->unique()->count(),
-                'sudah'       => $g->whereNotNull('tanggal_dpt_unit')->pluck('no_shipment')->unique()->count(),
-                'last_update' => $g->max('last_update_at'),
-            ])->values()
-    );
-}
+    {
+        return response()->json(
+            $this->awalRows(DB::table('shipment_awal'))
+                ->filter(fn($r) => trim((string) $r->planner) !== '')
+                ->groupBy('planner')->sortKeys()
+                ->map(fn($g, $nama) => [
+                    'planner'     => $nama,
+                    'total'       => $g->pluck('no_shipment')->unique()->count(),
+                    'sudah'       => $g->whereNotNull('tanggal_dpt_unit')->pluck('no_shipment')->unique()->count(),
+                    'last_update' => $g->max('last_update_at'),
+                ])->values()
+        );
+    }
     private function alertInputAwal()
     {
         $today = now()->startOfDay();
 
-    $awal = $this->awalRows(DB::table('shipment_awal')->whereNull('pindah_at'))
-        ->groupBy('no_shipment')
+        $awal = $this->awalRows(DB::table('shipment_awal')->whereNull('pindah_at'))
+            ->groupBy('no_shipment')
             ->map(function ($g, $no) use ($today) {
                 $tgl = \Carbon\Carbon::parse($g->min('tanggal_shipment'))->startOfDay();
 
@@ -1592,9 +1604,9 @@ private function cocokChannel(?string $dc): bool
         if (!$old) {
             return $this->gagal($request, ['Data tidak ditemukan. Refresh halaman.'], 404);
         }
-      if ($this->lihatGabungan() || $this->channelSales() !== null) {
-    return $this->gagal($request, ['Akun ini hanya bisa melihat Input Awal.'], 403);
-}
+        if ($this->lihatGabungan() || $this->channelSales() !== null) {
+            return $this->gagal($request, ['Akun ini hanya bisa melihat Input Awal.'], 403);
+        }
         $tanggal = 'nullable|date_format:Y-m-d|after_or_equal:2020-01-01|before_or_equal:2100-12-31';
         $v = $request->validate([
             'remarks'               => 'nullable|string|max:500',
@@ -1678,8 +1690,32 @@ private function cocokChannel(?string $dc): bool
         return $n;
     }
     // Ganti method analisaLoading() yang lama di PlannerController dengan ini.
-
     public function analisaLoading(Request $request)
+    {
+
+        if ($request->has('tes')) {
+            return response('CONTROLLER BARU AKTIF, memory=' . ini_get('memory_limit'));
+        }
+        ini_set('memory_limit', '512M');
+        set_time_limit(120);
+        // menangkap error fatal (memory habis, timeout)
+        register_shutdown_function(function () {
+            $e = error_get_last();
+            if ($e && in_array($e['type'], [E_ERROR, E_COMPILE_ERROR])) {
+                echo "\nDEBUG FATAL: " . $e['message'];
+            }
+        });
+
+        try {
+            $hasil = $this->analisaLoadingData($request);
+
+            // render di sini supaya error di blade ikut tertangkap
+            return $hasil instanceof \Illuminate\View\View ? response($hasil->render()) : $hasil;
+        } catch (\Throwable $e) {
+            return response('DEBUG: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 500);
+        }
+    }
+    private function analisaLoadingData(Request $request)
     {
         if (!$request->ajax()) {
             $periodes = DB::table('logistik_pengiriman')
@@ -1689,8 +1725,41 @@ private function cocokChannel(?string $dc): bool
 
             return view('planner.analisa_loading', compact('periodes'));
         }
+        if (!$request->filled('periode')) {
+            $terbaru = DB::table('logistik_pengiriman')
+                ->where('periode_shipment', '!=', '')
+                ->orderByRaw('RIGHT(periode_shipment,4) DESC, LEFT(periode_shipment,2) DESC')
+                ->value('periode_shipment');
+            $request->merge(['periode' => $terbaru]);
+        }
 
-        $rows    = $this->filterPeriode(DB::table('logistik_pengiriman'), $request)->get();
+        $kolom = [
+            'id',
+            'no_shipment',
+            'tujuan',
+            'tanggal_shipment',
+            'planner',
+            'ekpedisi',
+            'total_kubik',
+            'total_tonase'
+        ];
+        foreach ($this->gudangSuffixes() as $s) {
+            foreach (
+                [
+                    'planning_loading',
+                    'tanggal_tiba_gudang',
+                    'tanggal_keluar_gudang',
+                    'waktu_tiba_gudang',
+                    'waktu_keluar_gudang',
+                    'reason_gudang'
+                ] as $f
+            ) {
+                $kolom[] = $f . $s;
+            }
+        }
+
+        $rows = $this->filterPeriode(DB::table('logistik_pengiriman'), $request)->get($kolom);
+        // $rows    = $this->filterPeriode(DB::table('logistik_pengiriman'), $request)->get();
         $hariIni = date('Y-m-d');
         $tgl     = fn($v) => $v ? date('Y-m-d', strtotime($v)) : null;
         $detail  = [];
@@ -2861,6 +2930,21 @@ private function cocokChannel(?string $dc): bool
         if ($vals = $this->multiInput($request, 'dist_channel_filter')) {
             $q->whereIn('dist_channel', $vals);
         }
+        $lastUpdate = (clone $q)
+            ->whereRaw("TRIM(COALESCE(planner,'')) <> ''")
+            ->selectRaw('TRIM(planner) AS planner, MAX(updated_at) AS last_update')
+            ->groupByRaw('TRIM(planner)')
+            ->orderByDesc('last_update')
+            ->get()
+            ->map(function ($r) {
+                $t = $r->last_update ? \Carbon\Carbon::parse($r->last_update) : null;
+                return [
+                    'planner' => $r->planner,
+                    'waktu'   => $t ? $t->format('d-m-Y H:i') : '-',
+                    'lalu'    => $t ? $t->locale('id')->diffForHumans() : 'Belum pernah',
+                    'lama'    => !$t || $t->lt(now()->subDay()),   // merah kalau > 24 jam
+                ];
+            });
 
         $kolom = ['id', 'no_shipment', 'tujuan', 'tanggal_shipment'];
         foreach ($this->gudangCycles() as $cycle) {
@@ -2933,6 +3017,7 @@ private function cocokChannel(?string $dc): bool
         arsort($missingSummary);
 
         return response()->json([
+            'lastUpdate'     => $lastUpdate,
             'missingSummary' => $missingSummary,
             'alerts'         => $alerts,
         ]);

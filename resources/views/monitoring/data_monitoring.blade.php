@@ -736,32 +736,31 @@
             box-sizing: border-box;
         }
 
-        /* summary + alert jadi 1 baris, bersebelahan */
-        .top-info {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 8px;
-        }
+    /* baris atas: alert 50% kiri, last update 50% kanan */
+.top-info {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 8px;
+}
 
-        .top-info .card {
-            flex: 1 1 0;
-            min-width: 0;
-            padding: 8px 12px;
-            margin: 0 !important;
-        }
+.top-info .card {
+    min-width: 0;
+    padding: 8px 12px;
+    margin: 0 !important;
+}
 
-        #alertControlBox {
-            width: auto;
-        }
+#alertControlBox {
+    width: auto;
+}
 
-        /* alert ditampilkan 3 kolom: 3 shipment langsung kelihatan, sisanya scroll */
-        #alertControlList {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 8px;
-            max-height: 130px;
-            overflow-y: auto;
-        }
+#alertControlList {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-height: 130px;
+    overflow-y: auto;
+}
 
         #alertControlList .alert-item {
             margin-bottom: 0;
@@ -1101,18 +1100,23 @@
             </div>
         </div>
 
-        <div class="top-info">
-            {{-- ===== ALERT CONTROL BOX ===== --}}
-            <div class="card" id="alertControlBox">
-                <div class="box-header">
-                    <b>🔔 Alert Control — Lewat Estimasi Tiba</b>
-                    <span class="badge red" id="alertControlCount">0 Alert</span>
-                </div>
-                <div id="alertControlList">
-                    <div class="p-2" style="color:#6b7280; font-size:13px;">Memuat data...</div>
-                </div>
-            </div>
+       <div class="top-info">
+    {{-- ===== ALERT CONTROL BOX ===== --}}
+    <div class="card" id="alertControlBox">
+        <div class="box-header">
+            <b>🔔 Alert Control — Lewat Estimasi Tiba</b>
+            <span class="badge red" id="alertControlCount">0 Alert</span>
         </div>
+        <div id="alertControlList">
+            <div class="p-2" style="color:#6b7280; font-size:13px;">Memuat data...</div>
+        </div>
+    </div>
+
+<div class="card">
+    <b style="font-size:18px;">🕒 Last Update PIC</b>
+    <div id="lastUpdateList" style="max-height:130px; overflow-y:auto; font-size:17px;">Memuat data...</div>
+</div>
+</div>
 
         <div class="card" id="tableCard">
             <table id="tableMonitoring" class="display nowrap">
@@ -1178,6 +1182,7 @@
                 }
 
                 let table;
+                let alertShipment = '';
                 let keluarFp = null;
                 let kelSort = ''; // '', 'desc', 'asc'
                 let kelFilter = [];
@@ -1489,6 +1494,7 @@
                             url: "{{ route('monitoring.datalogistik.ajax') }}",
                             data: function(d) {
                                 d.periode = periodeAktif;
+                                d.alert_shipment = alertShipment;
                                 d.pic_monitoring = getMulti('pic_monitoring');
                                 d.dist_channel = getMulti('dist_channel');
                                 d.area = getSelectedAreas();
@@ -1685,6 +1691,9 @@
                             dir: ''
                         };
                         updateColIndicators();
+
+    alertShipment = '';   // <-- tambah
+    table.search('');     // <-- tambah
 
                         table.draw();
                         loadAlertControl(false);
@@ -1924,6 +1933,10 @@
                         success: function(res) {
                             renderMissingFieldSummary(res.missingSummary);
                             renderAlertControl(res.alerts, res.totalAlert);
+                            $('#lastUpdateList').html((res.lastUpdate || []).map(function(p) {
+    return '<div class="d-flex justify-content-between border-bottom py-1">' +
+        '<b>👤 ' + esc(p.pic) + '</b><span>' + esc(p.waktu) + '</span></div>';
+}).join('') || 'Belum ada data');
 
                             if (showToastIfAny && res.alerts.length > 0) {
                                 showToastMsg('⚠ ' + res.totalAlert + ' shipment sudah lewat estimasi tiba, tapi Tgl Tiba/Tgl Bongkar belum diisi');
@@ -1987,11 +2000,17 @@
                     $('#alertControlList').html(html);
                 }
 
-                // Klik item alert -> filter tabel by no_shipment (server-side search)
-                $(document).on('click', '.alert-item', function() {
-                    let shipment = $(this).data('shipment');
-                    table.search(shipment).draw();
-                });
+// Klik alert -> cocokkan no_shipment persis; klik lagi = batal
+$(document).on('click', '.alert-item', function() {
+    const s = String($(this).data('shipment'));
+    alertShipment = alertShipment === s ? '' : s;
+    table.search('').draw();
+});
+
+// kalau user mengetik di kotak Cari, filter alert dilepas
+$(document).on('input', '#tableMonitoring_filter input', function() {
+    alertShipment = '';
+});
 
                 function showToastMsg(msg) {
                    let toast = $('<div class="toast show"><strong>Perhatian</strong>' + msg + '</div>');

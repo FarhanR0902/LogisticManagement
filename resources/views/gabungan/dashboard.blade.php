@@ -517,6 +517,10 @@ tr[data-fk]:hover{ background:var(--primary-light); }
     font-size:12px;
     font-weight:600;
 }
+.lu-grid{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.lu-scroll{ max-height:320px; overflow:auto; }
+.lu-waktu{ font-size:11.5px; color:var(--text-muted); margin-top:3px; }
+@media(max-width:1100px){ .lu-grid{ grid-template-columns:minmax(0,1fr); } }
 .badge-green{ background:var(--green-light); color:var(--green); }
 .badge-red{ background:var(--red-light); color:var(--red); }
 
@@ -937,6 +941,8 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
 
     <!-- ============ ZONA BAWAH (diganti tiap filter berubah) ============ -->
     <div id="zonaBawah" class="stack zona-bawah">
+        @unless($isSales)
+@endunless
 
     <!-- CHART -->
     <div class="chart-grid">
@@ -1042,6 +1048,7 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
     <thead>
     <tr>
         <th>Planner</th>
+        <th>Last Update</th>
         <th class="num">Jumlah</th>
         <th class="col-belum">Belum Isi Rencana Kirim<br><small>per periode</small></th>
         <th class="num">On Time</th>
@@ -1053,6 +1060,11 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                 @forelse($summary_planner as $p)
                     <tr>
                         <td>{{ $p->planner }}</td>
+                        <td>
+    @php $u = $lastUpdate['planner'][$p->planner] ?? null; @endphp
+    <span class="badge {{ !$u || $u['lama'] ? 'badge-red' : 'badge-green' }}">{{ $u['lalu'] ?? 'Belum ada catatan' }}</span>
+    <div class="lu-waktu">{{ $u['waktu'] ?? '-' }}</div>
+</td>
                         <td class="num">{{ number_format($p->total) }}</td>
 <td class="col-belum">
     <div style="margin-bottom:6px">
@@ -1075,7 +1087,7 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                         ])</td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="empty-row">Belum ada data planner</td></tr>
+                    <tr><td colspan="7" class="empty-row">Belum ada data planner</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -1089,6 +1101,7 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                 <thead>
                     <tr>
                         <th>PIC Monitoring</th>
+                        <th>Last Update</th>
                         <th class="num">Jumlah</th>
                         <th class="num">On Time</th>
                         <th class="num">Delay</th>
@@ -1102,6 +1115,11 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                 @forelse($summary_pic_monitoring as $m)
                     <tr>
                         <td>{{ $m->pic_monitoring }}</td>
+                        <td>
+    @php $u = $lastUpdate['pic'][$m->pic_monitoring] ?? null; @endphp
+    <span class="badge {{ !$u || $u['lama'] ? 'badge-red' : 'badge-green' }}">{{ $u['lalu'] ?? 'Belum ada catatan' }}</span>
+    <div class="lu-waktu">{{ $u['waktu'] ?? '-' }}</div>
+</td>
                         <td class="num">{{ number_format($m->total) }}</td>
                         <td class="num"><span class="badge badge-green">{{ number_format($m->total_ontime) }}</span></td>
                         <td class="num"><span class="badge badge-red">{{ number_format($m->total_delay) }}</span></td>
@@ -1127,7 +1145,7 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
                         ])</td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="empty-row">Belum ada data PIC monitoring</td></tr>
+                    <tr><td colspan="9" class="empty-row">Belum ada data PIC monitoring</td></tr>
                 @endforelse
                 </tbody>
             </table>

@@ -388,6 +388,16 @@ table.dataTable thead th {
                 🚢 Input Transport Laut
             </button>
         </div>
+        <div class="row mb-3">
+    <div class="col-md-6">
+        <div class="card">
+            <b style="font-size:15px; color:#1e293b; margin-bottom:8px;">🕒 Last Update Planner</b>
+            <div id="lastUpdateList" style="max-height:220px; overflow-y:auto;">
+                <div style="color:#6b7280; font-size:13px;">Memuat data...</div>
+            </div>
+        </div>
+    </div>
+</div>
 
         <div class="modal fade" id="transportLautModal" tabindex="-1">
             <div class="modal-dialog modal-lg">
@@ -1052,7 +1062,18 @@ table.dataTable thead th {
                         this.api().columns.adjust();
                     }
                 });
-
+  table.on('xhr.dt', function(e, settings, json) {
+                    if (!json) return;
+                    const esc = s => $('<div>').text(s ?? '').html();
+                    const html = (json.lastUpdate || []).map(p =>
+                        '<div class="d-flex justify-content-between align-items-center border-bottom py-2">' +
+                            '<div><b>👤 ' + esc(p.planner) + '</b>' +
+                            '<div style="font-size:12px;color:#6b7280">' + esc(p.waktu) + '</div></div>' +
+                            '<span class="badge ' + (p.lama ? 'red' : 'green') + '">' + esc(p.lalu) + '</span>' +
+                        '</div>'
+                    ).join('');
+                    $('#lastUpdateList').html(html || 'Belum ada data');
+                });
                 $('#filterPlanner').on('change', function() {
                     plannerFilter = $(this).val() || '';
                     table.draw();

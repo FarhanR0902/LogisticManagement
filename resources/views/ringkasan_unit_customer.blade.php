@@ -614,7 +614,7 @@
         <div class="isi">
             <header class="pita">
                 <h4>Ringkasan Unit ke Customer</h4>
-                <div>Posisi mobil dan barang untuk setiap tujuan</div>
+                <div>Posisi mobil Per Customer</div>
             </header>
             <h2 class="sek">Cari shipment</h2>
 
@@ -643,7 +643,7 @@
                 <div class="col-auto align-self-end"><button class="btn btn-primary">Cari</button> <a href="{{ url()->current() }}" class="btn btn-outline-secondary">Reset</a></div>
             </form>
 
-            <h2 class="sek">Jumlah tujuan per tahap</h2>
+            <h2 class="sek">Data Customer</h2>
             <div class="angka">
                 <a class="kartu {{ request('tahap') ? '' : 'aktif' }}" href="{{ $url(['tahap' => null, 'page' => null]) }}">Total tujuan<b>{{ $total }}</b></a>
                 @foreach($label as $k => [$nama])
@@ -652,7 +652,7 @@
             </div>
 
             <h2 class="sek">Daftar shipment</h2>
-            <div class="kecil">Klik salah satu baris untuk melihat tracking dan detailnya.</div>
+           
             @forelse($items->groupBy(fn($m) => $m->sumber.'|'.($m->no_shipment ?: 'id'.$m->id)) as $grup)
             <div class="ship {{ $grup->count() > 1 ? 'banyak' : '' }}">
                 <div class="grup">Shipment {{ $grup->first()->no_shipment ?: '(belum ada nomor)' }} <span class="chip netral">{{ $grup->first()->sumber }}</span><span>{{ $grup->count() }} tujuan, {{ $grup->where('tahap', 'selesai')->count() }} selesai</span></div>

@@ -30,9 +30,10 @@ tr[data-gudang],tr[data-no]{cursor:pointer}
 
     <div class="row g-2 mb-3">
         <div class="col-md-3"><label class="fw-bold">Periode</label><select id="periode" class="form-select">
-            <option value="">Semua</option>
-            @foreach($periodes as $p)<option>{{ $p }}</option>@endforeach
-        </select></div>
+    @foreach($periodes as $p)<option>{{ $p }}</option>@endforeach
+    <option value="__SEMUA__">Semua</option>
+</select>
+</div>
         <div class="col-md-3"><label class="fw-bold">Gudang</label><select id="gudang" class="form-select f"></select></div>
         <div class="col-md-3"><label class="fw-bold">Planner</label><select id="planner" class="form-select f"></select></div>
         <div class="col-md-3"><label class="fw-bold">Ekspedisi</label><select id="ekspedisi" class="form-select f"></select></div>

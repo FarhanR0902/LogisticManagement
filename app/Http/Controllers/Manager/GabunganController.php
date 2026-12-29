@@ -680,6 +680,7 @@ if (count($bongkar) === 1) {
         } else {
             $data = $this->hitungDashboard($request);
         }
+        $data['lastUpdate'] = $this->lastUpdateUser($request);
 
         Log::info('dashboard gabungan', ['kelas' => class_basename(static::class), 'ms' => round((microtime(true) - $t0) * 1000)]);
 
@@ -746,6 +747,56 @@ if (count($bongkar) === 1) {
         }
     }
 
+/** Last update per nama (Jakarta + Pasuruan digabung), key = NAMA huruf besar */
+private function lastUpdateUser(Request $request): array
+{
+    $sumber = strtoupper((string) $request->input('sumber'));
+
+    $ambil = function (string $kolom, bool $pasuruan = false) use ($sumber) {
+        if ($sumber !== '' && $sumber !== ($pasuruan ? 'PASURUAN' : 'JAKARTA')) {
+            return collect();
+        }
+
+        $sfx = $pasuruan ? '_pasuruan' : '';
+        $q   = DB::table('logistik_pengiriman' . $sfx);
+
+        $pasuruan ? $this->scopePasuruan($q) : $this->scopeJakarta($q);
+        if ($this->kenaBatas()) $this->batasPeriode($q, 'periode_shipment' . $sfx);
+        $this->kecualikanTujuan($q, 'tujuan' . $sfx);
+
+        $col = $kolom . $sfx;
+
+        return $q->whereRaw("TRIM(COALESCE(`{$col}`,'')) <> ''")
+            ->selectRaw("TRIM(`{$col}`) AS nama, MAX(updated_at) AS terakhir")
+            ->groupByRaw("TRIM(`{$col}`), BINARY TRIM(`{$col}`)")
+            ->get();
+    };
+
+    $susun = fn($rows) => $rows
+        ->groupBy(fn($r) => mb_strtoupper($r->nama))
+        ->map(function ($g) {
+            $max = $g->max(fn($r) => $r->terakhir ? strtotime($r->terakhir) : 0);
+            $t   = $max ? \Carbon\Carbon::createFromTimestamp($max, config('app.timezone')) : null;
+
+            return [
+                'waktu' => $t ? $t->format('d-m-Y H:i') : '-',
+                'lalu'  => $t ? $t->locale('id')->diffForHumans() : 'Belum ada catatan',
+                'lama'  => !$t || $t->lt(now()->subDay()),
+            ];
+        });
+
+    $pic = $ambil('pic_monitoring')
+        ->concat($ambil('pic_monitoring', true))
+        ->map(function ($r) {
+            $r->terakhir = Cache::get('monitoring_last_update:' . $r->nama);
+            return $r;
+        });
+
+    return [
+        'planner' => $susun($ambil('planner')->concat($ambil('planner', true))),
+        'pic'     => $susun($pic),
+    ];
+}
     private function hitungDashboard(Request $request): array
     {
         // dropdown filter: tidak tergantung filter dashboard -> cache lama, query ramping

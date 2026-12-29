@@ -46,7 +46,7 @@ class ShipmentPlanningImport implements ToCollection, WithHeadingRow
                 return (object) [
                     'dist_channel' => $ambil('dist_channel'),
                     'area'         => $ambil('area'),
-                    'Planner'      => $meruya->pluck('Planner')->filter()->first(),
+                    // 'Planner'      => $meruya->pluck('Planner')->filter()->first(),
                 ];
             });
     }

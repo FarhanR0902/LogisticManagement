@@ -844,16 +844,26 @@
                 </div>
             </div>
 
-            {{-- ===== ALERT CONTROL BOX (via AJAX ringan) ===== --}}
-            <div class="card mb-3" id="alertControlBox">
-                <div class="box-header">
-                    <b>🔔 Alert Control — Shipment Belum Diinput sampai Tanggal Keluar Gudang Terakhir</b>
-                    <span class="badge red" id="alertControlCount">0 Alert</span>
-                </div>
-                <div id="alertControlList">
-                    <div class="p-2" style="color:#6b7280; font-size:13px;">Memuat data...</div>
-                </div>
-            </div>
+<div class="col-md-6 mb-3">
+    <div class="card h-100" id="alertControlBox">
+        <div class="box-header">
+            <b>🔔 Alert Control — Belum sampai Keluar Gudang Terakhir</b>
+            <span class="badge red" id="alertControlCount">0 Alert</span>
+        </div>
+        <div id="alertControlList">
+            <div class="p-2" style="color:#6b7280; font-size:13px;">Memuat data...</div>
+        </div>
+    </div>
+</div>
+
+<div class="col-md-6 mb-3">
+    <div class="card h-100">
+        <b style="font-size:15px; color:#1e293b; margin-bottom:10px;">🕒 Last Update Planner</b>
+        <div id="lastUpdateList" style="max-height:260px; overflow-y:auto;">
+            <div class="p-2" style="color:#6b7280; font-size:13px;">Memuat data...</div>
+        </div>
+    </div>
+</div>
 
             <div class="card">
                 <div id="tablePlannerWrap">
@@ -1940,6 +1950,7 @@ setInterval(function() { loadAlertControl(); }, 15 * 60 * 1000);
                 }, function(res) {
                     renderMissingFieldSummaryPlanner(res.missingSummary || {});
 renderAlertControlPlanner(res.alerts || []);
+renderLastUpdate(res.lastUpdate || []);
 // cekWajibIsi(res.alerts || []);   // <-- tambah inifelse
                 }).fail(function() {
                     $('#missingFieldSummary').html('<span class="badge gray">Gagal memuat</span>');
@@ -1987,7 +1998,15 @@ renderAlertControlPlanner(res.alerts || []);
 
                 $('#alertControlList').html(html);
             }
-
+            function renderLastUpdate(list) {
+    const html = list.map(function(p) {
+        return '<div class="alert-item" style="cursor:default">' +
+            '<div class="alert-top"><b>👤 ' + esc(p.planner) + '</b>' +
+            '<span class="badge ' + (p.lama ? 'red' : 'green') + '">' + esc(p.lalu) + '</span></div>' +
+            '<div class="alert-missing">' + esc(p.waktu) + '</div></div>';
+    }).join('');
+    $('#lastUpdateList').html(html || '<div class="p-2">Belum ada data</div>');
+}
             $(document).on('click', '.alert-item', function() {
                 let id = $(this).data('id');
                 let shipmentText = $(this).find('b').text().replace('🚚', '').trim();

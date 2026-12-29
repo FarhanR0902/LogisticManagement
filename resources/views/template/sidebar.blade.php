@@ -27,7 +27,7 @@ $dashboard_url = match($role) {
 'developer' => route('developer.dashboard'),
 'admin_pasuruan' => route('pasuruan.admin'),
 'kota_import' => route('kota.dashboard'),
-'principle'   => route('principle.index'),   // BARU
+'principle' => route('principle.index'), // BARU
 default => url('/dashboard'),
 };
 
@@ -51,50 +51,57 @@ $currentRoute = request()->route()?->getName() ?? '';
     <ul class="menu">
 
         {{-- ================= DASHBOARD ================= --}}
-    {{-- ================= DASHBOARD ================= --}}
-@if(!in_array($role, ['sales', 'manager', 'principle']))
-<li>
-    <a href="{{ $dashboard_url }}" class="{{ request()->is('dashboard') ? 'active' : '' }}">
-        📊 Dashboard
-    </a>
-</li>
-@endif
-{{-- ================= DASHBOARD UNIT (dropdown) ================= --}}
-@if(in_array($role, ['sales', 'manager', 'spvplanner', 'spvmonitoring', 'planner', 'monitoring', 'admin_pasuruan', 'developer']))
-@php
-    $unitAktif = request()->routeIs('planner.inputAwal', 'ringkasan.unitCustomer', 'pasuruan.ringkasan', 'planner.analisaLoading');
-    $ruteRingkasan = $role === 'admin_pasuruan' ? 'pasuruan.ringkasan' : 'ringkasan.unitCustomer';
-@endphp
-<li>
-    <a href="javascript:void(0)"
-        onclick="toggleSubmenu('unitSubmenu', this)"
-        class="submenu-toggle {{ $unitAktif ? 'active' : '' }}">
-        <span>📊 Dashboard Unit</span>
-        <i class="arrow {{ $unitAktif ? 'open' : '' }}">▾</i>
-    </a>
+        {{-- ================= DASHBOARD ================= --}}
+        @if(!in_array($role, ['sales', 'manager', 'principle']))
+        <li>
+            <a href="{{ $dashboard_url }}" class="{{ request()->is('dashboard') ? 'active' : '' }}">
+                📊 Dashboard
+            </a>
+        </li>
+        @endif
+        {{-- ================= DASHBOARD UNIT (dropdown) ================= --}}
+        @if(in_array($role, ['sales', 'manager', 'spvplanner', 'spvmonitoring', 'planner', 'monitoring', 'admin_pasuruan', 'developer']))
+        @php
+        $unitAktif = request()->routeIs('planner.inputAwal', 'ringkasan.unitCustomer', 'pasuruan.ringkasan', 'planner.analisaLoading');
+        $ruteRingkasan = $role === 'admin_pasuruan' ? 'pasuruan.ringkasan' : 'ringkasan.unitCustomer';
+        @endphp
+        <li>
+            <a href="javascript:void(0)"
+                onclick="toggleSubmenu('unitSubmenu', this)"
+                class="submenu-toggle {{ $unitAktif ? 'active' : '' }}">
+                <span>📊 Dashboard Unit</span>
+                <i class="arrow {{ $unitAktif ? 'open' : '' }}">▾</i>
+            </a>
 
-    <ul class="submenu" id="unitSubmenu" style="display: {{ $unitAktif ? 'block' : 'none' }};">
-        <li>
-            <a href="{{ route('planner.inputAwal') }}"
-                class="{{ request()->routeIs('planner.inputAwal') ? 'active' : '' }}">
-                📝 Update Unit
-            </a>
+            <ul class="submenu" id="unitSubmenu" style="display: {{ $unitAktif ? 'block' : 'none' }};">
+                {{-- 1. Posisi unit --}}
+                <li>
+                    <a href="{{ route('planner.inputAwal') }}"
+                        class="{{ request()->routeIs('planner.inputAwal') ? 'active' : '' }}">
+                        📝 Posisi Unit
+                    </a>
+                </li>
+
+                {{-- 2. Analisa gudang: sales tidak boleh lihat --}}
+                @if($role !== 'sales')
+                <li>
+                    <a href="{{ route('planner.analisaLoading') }}"
+                        class="{{ request()->routeIs('planner.analisaLoading') ? 'active' : '' }}">
+                        📈 Analisa Gudang
+                    </a>
+                </li>
+                @endif
+
+                {{-- 3. Ringkasan unit --}}
+                <li>
+                    <a href="{{ route($ruteRingkasan) }}"
+                        class="{{ request()->routeIs($ruteRingkasan) ? 'active' : '' }}">
+                        🚛 Ringkasan Unit ke Customer
+                    </a>
+                </li>
+            </ul>
         </li>
-        <li>
-            <a href="{{ route($ruteRingkasan) }}"
-                class="{{ request()->routeIs($ruteRingkasan) ? 'active' : '' }}">
-                🚛 Ringkasan Unit ke Customer
-            </a>
-        </li>
-        <li>
-            <a href="{{ route('planner.analisaLoading') }}"
-                class="{{ request()->routeIs('planner.analisaLoading') ? 'active' : '' }}">
-                📈 Analisa Loading
-            </a>
-        </li>
-    </ul>
-</li>
-@endif
+        @endif
         {{-- ================= PLANNER ================= --}}
         @if($role === 'planner' || $role === 'developer')
 
@@ -115,58 +122,58 @@ $currentRoute = request()->route()?->getName() ?? '';
         {{-- ================= SPV PLANNER ================= --}}
         @if($role === 'spvplanner' || $role === 'developer')
 
-<li>
-    <a href="{{ route('spvplanner.gabungan.dashboard') }}"
-        class="{{ request()->routeIs('spvplanner.gabungan.*') || request()->routeIs('spvplanner.dashboard*') ? 'active' : '' }}">
-        <span>📊 Dashboard Gabungan</span>
-    </a>
-</li>
-
-<li>
-    <a href="{{ route('spvplanner.tarif.index') }}"
-        class="{{ request()->routeIs('spvplanner.tarif.*') ? 'active' : '' }}">
-        <span>💰 Tarif Pengiriman</span>
-    </a>
-</li>
-
-<li>
-    <a href="{{ route('spvplanner.tujuan.index') }}"
-        class="{{ request()->routeIs('spvplanner.tujuan.*') ? 'active' : '' }}">
-        <span>📍 Tujuan Filter</span>
-    </a>
-</li>
-
-<li>
-    <a href="javascript:void(0)"
-        onclick="toggleSubmenu('dataLogistikSubmenu', this)"
-        class="submenu-toggle {{ request()->routeIs('spvplanner.data*') ? 'active' : '' }}">
-        <span>📋 Data Logistik</span>
-        <i class="arrow {{ request()->routeIs('spvplanner.data*') ? 'open' : '' }}">▾</i>
-    </a>
-
-    <ul class="submenu" id="dataLogistikSubmenu"
-        style="display: {{ request()->routeIs('spvplanner.data*') ? 'block' : 'none' }};">
-        <li><a href="{{ route('spvplanner.full.data.logistik') }}">📋 Full Data Logistik Jakarta</a></li>
         <li>
-            <a href="{{ route('spvplanner.data.pasuruan') }}"
-                class="{{ request()->routeIs('spvplanner.data.pasuruan') ? 'active' : '' }}">
-                🏭 Full Data Logistik Pasuruan
+            <a href="{{ route('spvplanner.gabungan.dashboard') }}"
+                class="{{ request()->routeIs('spvplanner.gabungan.*') || request()->routeIs('spvplanner.dashboard*') ? 'active' : '' }}">
+                <span>📊 Dashboard Gabungan</span>
             </a>
         </li>
-    </ul>
-</li>
 
-<li>
-    <a href="{{ route('spvplanner.datalogistik', request()->query()) }}">
-        🗂️ Data Planner
-    </a>
-</li>
+        <li>
+            <a href="{{ route('spvplanner.tarif.index') }}"
+                class="{{ request()->routeIs('spvplanner.tarif.*') ? 'active' : '' }}">
+                <span>💰 Tarif Pengiriman</span>
+            </a>
+        </li>
 
-<li>
-    <a href="{{ route('spvplanner.sla.ontime', request()->query()) }}">
-        ✅ Sudah Tiba Di Gudang
-    </a>
-</li>
+        <li>
+            <a href="{{ route('spvplanner.tujuan.index') }}"
+                class="{{ request()->routeIs('spvplanner.tujuan.*') ? 'active' : '' }}">
+                <span>📍 Tujuan Filter</span>
+            </a>
+        </li>
+
+        <li>
+            <a href="javascript:void(0)"
+                onclick="toggleSubmenu('dataLogistikSubmenu', this)"
+                class="submenu-toggle {{ request()->routeIs('spvplanner.data*') ? 'active' : '' }}">
+                <span>📋 Data Logistik</span>
+                <i class="arrow {{ request()->routeIs('spvplanner.data*') ? 'open' : '' }}">▾</i>
+            </a>
+
+            <ul class="submenu" id="dataLogistikSubmenu"
+                style="display: {{ request()->routeIs('spvplanner.data*') ? 'block' : 'none' }};">
+                <li><a href="{{ route('spvplanner.full.data.logistik') }}">📋 Full Data Logistik Jakarta</a></li>
+                <li>
+                    <a href="{{ route('spvplanner.data.pasuruan') }}"
+                        class="{{ request()->routeIs('spvplanner.data.pasuruan') ? 'active' : '' }}">
+                        🏭 Full Data Logistik Pasuruan
+                    </a>
+                </li>
+            </ul>
+        </li>
+
+        <li>
+            <a href="{{ route('spvplanner.datalogistik', request()->query()) }}">
+                🗂️ Data Planner
+            </a>
+        </li>
+
+        <li>
+            <a href="{{ route('spvplanner.sla.ontime', request()->query()) }}">
+                ✅ Sudah Tiba Di Gudang
+            </a>
+        </li>
 
         <li>
             <a href="{{ route('spvplanner.sla.delay', request()->query()) }}">
@@ -183,20 +190,20 @@ $currentRoute = request()->route()?->getName() ?? '';
         <li>
             <a href="{{ route('spvplanner.belum.armada', request()->query()) }}">
                 ⏳ Belum Dapat Armada
-            </a>    
+            </a>
         </li>
         <li>
-    <a href="{{ route('spvplanner.kpi.planner') }}"
-        class="{{ request()->routeIs('spvplanner.kpi.planner') ? 'active' : '' }}">
-        🎯 KPI Planner
-    </a>
-</li>
-<li>
-    <a href="{{ route('spvplanner.kpi.monitoring') }}"
-        class="{{ request()->routeIs('spvplanner.kpi.monitoring') ? 'active' : '' }}">
-        🎯 KPI Monitoring
-    </a>
-</li>
+            <a href="{{ route('spvplanner.kpi.planner') }}"
+                class="{{ request()->routeIs('spvplanner.kpi.planner') ? 'active' : '' }}">
+                🎯 KPI Planner
+            </a>
+        </li>
+        <li>
+            <a href="{{ route('spvplanner.kpi.monitoring') }}"
+                class="{{ request()->routeIs('spvplanner.kpi.monitoring') ? 'active' : '' }}">
+                🎯 KPI Monitoring
+            </a>
+        </li>
 
 
         <li>
@@ -221,10 +228,10 @@ $currentRoute = request()->route()?->getName() ?? '';
         <li><a href="{{ route('monitoring.sla.ontime') }}">✅ Customer On Time</a></li>
         <li><a href="{{ route('monitoring.sla.delay') }}">❌ Customer Delay</a></li>
         <li><a href="{{ route('monitoring.intransit') }}"
-   class="{{ request()->routeIs('monitoring.intransit') ? 'active' : '' }}">
-    <i class="fa-solid fa-truck-fast"></i>
-    <span>In Transit</span>
-</a></li>
+                class="{{ request()->routeIs('monitoring.intransit') ? 'active' : '' }}">
+                <i class="fa-solid fa-truck-fast"></i>
+                <span>In Transit</span>
+            </a></li>
         <li><a href="{{ route('monitoring.bongkar.ontime') }}">📦 Bongkar On Time</a></li>
         <li><a href="{{ route('monitoring.bongkar.delay') }}">📦 Bongkar Delay</a></li>
         <li><a href="{{ route('monitoring.summary.area') }}">🌍 Summary Area</a></li>
@@ -249,12 +256,12 @@ $currentRoute = request()->route()?->getName() ?? '';
                 style="display: {{ request()->routeIs('spvmonitoring.dashboard*') ? 'block' : 'none' }};">
 
 
-                     <li>
-            <a href="{{ route('spvmonitoring.gabungan.dashboard') }}"
-                class="{{ request()->routeIs('spvmonitoring.gabungan.*') ? 'active' : '' }}">
-                📊 Dashboard Gabungan
-            </a>
-        </li>
+                <li>
+                    <a href="{{ route('spvmonitoring.gabungan.dashboard') }}"
+                        class="{{ request()->routeIs('spvmonitoring.gabungan.*') ? 'active' : '' }}">
+                        📊 Dashboard Gabungan
+                    </a>
+                </li>
 
             </ul>
         </li>
@@ -298,17 +305,17 @@ $currentRoute = request()->route()?->getName() ?? '';
         <li> <a href="{{ route('spvmonitoring.bongkar.delay', request()->query()) }}"> 🚨 Bongkar Delay </a> </li>
         <li> <a href="{{ route('spvmonitoring.summary.area', request()->query()) }}"> 🌍 Summary Area </a> </li>
         <li>
-    <a href="{{ route('spvmonitoring.kpi.planner') }}"
-        class="{{ request()->routeIs('spvmonitoring.kpi.planner') ? 'active' : '' }}">
-        🎯 KPI Planner
-    </a>
-</li>
-<li>
-    <a href="{{ route('spvmonitoring.kpi.monitoring') }}"
-        class="{{ request()->routeIs('spvmonitoring.kpi.monitoring') ? 'active' : '' }}">
-        🎯 KPI Monitoring
-    </a>
-</li>
+            <a href="{{ route('spvmonitoring.kpi.planner') }}"
+                class="{{ request()->routeIs('spvmonitoring.kpi.planner') ? 'active' : '' }}">
+                🎯 KPI Planner
+            </a>
+        </li>
+        <li>
+            <a href="{{ route('spvmonitoring.kpi.monitoring') }}"
+                class="{{ request()->routeIs('spvmonitoring.kpi.monitoring') ? 'active' : '' }}">
+                🎯 KPI Monitoring
+            </a>
+        </li>
         <li>
             <a href="{{ route('users.index') }}" class="{{ request()->routeIs('users.*') ? 'active' : '' }}">
                 👤 Kelola User
@@ -325,11 +332,11 @@ $currentRoute = request()->route()?->getName() ?? '';
 
         {{-- DASHBOARD DROPDOWN --}}
         <li>
-     
-                <li>
-                    <a href="{{ route('gabungan.dashboard') }}">📊 Dashboard Gabungan</a>
-                </li>
-     
+
+        <li>
+            <a href="{{ route('gabungan.dashboard') }}">📊 Dashboard Gabungan</a>
+        </li>
+
 
         {{-- DATA LOGISTIK DROPDOWN --}}
         <li>
@@ -403,7 +410,7 @@ $currentRoute = request()->route()?->getName() ?? '';
             </a>
         </li>
 
-   
+
 
         <li>
             <a href="{{ route('users.index') }}">
@@ -466,61 +473,61 @@ $currentRoute = request()->route()?->getName() ?? '';
 
         @endif
 
- @if($role === 'sales' || $role === 'developer')
+        @if($role === 'sales' || $role === 'developer')
 
-<li>
-    <a href="{{ route('sales.gabungan.dashboard') }}"
-        class="{{ request()->routeIs('sales.gabungan.*') ? 'active' : '' }}">
-        📊 Dashboard Gabungan
-    </a>
-</li>
-
-<li>
-    <a href="javascript:void(0)"
-        onclick="toggleSubmenu('dataLogistikSubmenu', this)"
-        class="submenu-toggle {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'active' : '' }}">
-        <span>📋 Data Logistik</span>
-        <i class="arrow {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'open' : '' }}">▾</i>
-    </a>
-
-    <ul class="submenu" id="dataLogistikSubmenu"
-        style="display: {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'block' : 'none' }};">
         <li>
-            <a href="{{ route('sales.logistik') }}"
-                class="{{ request()->routeIs('sales.logistik*') ? 'active' : '' }}">
-                🏢 Data Logistik Jakarta
+            <a href="{{ route('sales.gabungan.dashboard') }}"
+                class="{{ request()->routeIs('sales.gabungan.*') ? 'active' : '' }}">
+                📊 Dashboard Gabungan
             </a>
         </li>
+
         <li>
-            <a href="{{ route('sales.data.pasuruan') }}"
-                class="{{ request()->routeIs('sales.data.pasuruan*') ? 'active' : '' }}">
-                🏭 Data Logistik Pasuruan
+            <a href="javascript:void(0)"
+                onclick="toggleSubmenu('dataLogistikSubmenu', this)"
+                class="submenu-toggle {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'active' : '' }}">
+                <span>📋 Data Logistik</span>
+                <i class="arrow {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'open' : '' }}">▾</i>
             </a>
+
+            <ul class="submenu" id="dataLogistikSubmenu"
+                style="display: {{ request()->routeIs('sales.logistik*') || request()->routeIs('sales.data*') ? 'block' : 'none' }};">
+                <li>
+                    <a href="{{ route('sales.logistik') }}"
+                        class="{{ request()->routeIs('sales.logistik*') ? 'active' : '' }}">
+                        🏢 Data Logistik Jakarta
+                    </a>
+                </li>
+                <li>
+                    <a href="{{ route('sales.data.pasuruan') }}"
+                        class="{{ request()->routeIs('sales.data.pasuruan*') ? 'active' : '' }}">
+                        🏭 Data Logistik Pasuruan
+                    </a>
+                </li>
+            </ul>
         </li>
-    </ul>
-</li>
 
-<li><a href="{{ route('sales.gudang.ontime') }}">🏭 Sudah Tiba Di Gudang</a></li>
-<li><a href="{{ route('sales.gudang.delay') }}">🚨 Belum Tiba Di Gudang</a></li>
-<li><a href="{{ route('sales.customer.ontime') }}">🚚 Customer Ontime</a></li>
-<li><a href="{{ route('sales.customer.delay') }}">⚠️ Customer Delay</a></li>
-<li><a href="{{ route('sales.bongkar.ontime') }}">📦 Bongkar Ontime</a></li>
-<li><a href="{{ route('sales.bongkar.delay') }}">⏳ Bongkar Delay</a></li>
+        <li><a href="{{ route('sales.gudang.ontime') }}">🏭 Sudah Tiba Di Gudang</a></li>
+        <li><a href="{{ route('sales.gudang.delay') }}">🚨 Belum Tiba Di Gudang</a></li>
+        <li><a href="{{ route('sales.customer.ontime') }}">🚚 Customer Ontime</a></li>
+        <li><a href="{{ route('sales.customer.delay') }}">⚠️ Customer Delay</a></li>
+        <li><a href="{{ route('sales.bongkar.ontime') }}">📦 Bongkar Ontime</a></li>
+        <li><a href="{{ route('sales.bongkar.delay') }}">⏳ Bongkar Delay</a></li>
 
-@endif
-{{-- ================= PRINCIPLE ================= --}}
-@if(in_array($role, ['principle', 'developer']))
-    <a href="{{ route('principle.dashboard') }}" class="{{ request()->routeIs('principle.dashboard') ? 'active' : '' }}">
-        📊 Dashboard Principle
-    </a>
-    <a href="{{ route('principle.index') }}" class="{{ request()->routeIs('principle.index') ? 'active' : '' }}">
-        🚚 Logistik Principle
-    </a>
-   
-    <a href="{{ route('principle.input') }}" class="{{ request()->routeIs('principle.input') ? 'active' : '' }}">
-    📝 Input Principle
-</a>
-@endif
+        @endif
+        {{-- ================= PRINCIPLE ================= --}}
+        @if(in_array($role, ['principle', 'developer']))
+        <a href="{{ route('principle.dashboard') }}" class="{{ request()->routeIs('principle.dashboard') ? 'active' : '' }}">
+            📊 Dashboard Principle
+        </a>
+        <a href="{{ route('principle.index') }}" class="{{ request()->routeIs('principle.index') ? 'active' : '' }}">
+            🚚 Logistik Principle
+        </a>
+
+        <a href="{{ route('principle.input') }}" class="{{ request()->routeIs('principle.input') ? 'active' : '' }}">
+            📝 Input Principle
+        </a>
+        @endif
         {{-- ================= PASURUAN ================= --}}
         @if($role === 'admin_pasuruan' || $role === 'developer')
 
@@ -583,43 +590,43 @@ $currentRoute = request()->route()?->getName() ?? '';
 
         {{-- ================= KOTA ================= --}}
 
-{{-- ================= KOTA ================= --}}
-@if($role === 'kota_import' || $role === 'developer')
+        {{-- ================= KOTA ================= --}}
+        @if($role === 'kota_import' || $role === 'developer')
 
-    <li>
-        <a href="{{ route('kota.dashboard') }}"
-            class="{{ request()->routeIs('kota.dashboard') ? 'active' : '' }}">
-            📊 Dashboard Kota
-        </a>
-    </li>
+        <li>
+            <a href="{{ route('kota.dashboard') }}"
+                class="{{ request()->routeIs('kota.dashboard') ? 'active' : '' }}">
+                📊 Dashboard Kota
+            </a>
+        </li>
 
-    <li>
-        <a href="{{ route('kota.kpi.index') }}"
-            class="{{ request()->routeIs('kota.kpi.*') ? 'active' : '' }}">
-            📈 KPI Analysis
-        </a>
-    </li>
+        <li>
+            <a href="{{ route('kota.kpi.index') }}"
+                class="{{ request()->routeIs('kota.kpi.*') ? 'active' : '' }}">
+                📈 KPI Analysis
+            </a>
+        </li>
 
-    <li>
-        <a href="{{ route('kota.import.index') }}"
-            class="{{ request()->routeIs('kota.import.*') ? 'active' : '' }}">
-            📥 Import Data Kota
-        </a>
-    </li>
+        <li>
+            <a href="{{ route('kota.import.index') }}"
+                class="{{ request()->routeIs('kota.import.*') ? 'active' : '' }}">
+                📥 Import Data Kota
+            </a>
+        </li>
 
-@endif
+        @endif
 
-{{-- ================= STORAGE ARCHIVE (satu untuk semua role) ================= --}}
-@if(in_array($role, ['manager', 'cmd', 'planner', 'spvplanner', 'developer']))
-<li>
-    <a href="{{ url('/storage') }}"
-       class="{{ request()->is('storage*') ? 'active' : '' }}">
-        🗄 Storage Archive
-    </a>
-</li>
-@endif
+        {{-- ================= STORAGE ARCHIVE (satu untuk semua role) ================= --}}
+        @if(in_array($role, ['manager', 'cmd', 'planner', 'spvplanner', 'developer']))
+        <li>
+            <a href="{{ url('/storage') }}"
+                class="{{ request()->is('storage*') ? 'active' : '' }}">
+                🗄 Storage Archive
+            </a>
+        </li>
+        @endif
         {{-- ================= ACCOUNT ================= --}}
-        
+
 
 
         <li>
@@ -841,40 +848,49 @@ $currentRoute = request()->route()?->getName() ?? '';
 </style>
 
 <script>
-(function () {
-    function pasangToken(token) {
-        var meta = document.querySelector('meta[name="csrf-token"]');
-        if (meta) meta.setAttribute('content', token);
-        document.querySelectorAll('input[name="_token"]').forEach(function (i) { i.value = token; });
-    }
+    (function() {
+        function pasangToken(token) {
+            var meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute('content', token);
+            document.querySelectorAll('input[name="_token"]').forEach(function(i) {
+                i.value = token;
+            });
+        }
 
-    function segarkan() {
-        fetch('{{ route("csrf.refresh") }}', { credentials: 'same-origin', cache: 'no-store' })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (d) { if (d && d.token) pasangToken(d.token); })
-            .catch(function () {});
-    }
+        function segarkan() {
+            fetch('{{ route("csrf.refresh") }}', {
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                })
+                .then(function(r) {
+                    return r.ok ? r.json() : null;
+                })
+                .then(function(d) {
+                    if (d && d.token) pasangToken(d.token);
+                })
+                .catch(function() {});
+        }
 
-    setInterval(segarkan, 10 * 60 * 1000);          // tiap 10 menit
-    document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) segarkan();            // saat tab dibuka lagi
-    });
-
-    // semua AJAX jQuery selalu pakai token terbaru
-    if (window.jQuery) {
-        jQuery.ajaxPrefilter(function (opt, orig, xhr) {
-            var m = document.querySelector('meta[name="csrf-token"]');
-            if (m) xhr.setRequestHeader('X-CSRF-TOKEN', m.getAttribute('content'));
+        setInterval(segarkan, 10 * 60 * 1000); // tiap 10 menit
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) segarkan(); // saat tab dibuka lagi
         });
-    }
-})();
 
-function toggleSubmenu(id, el) {
-    var sub = document.getElementById(id);
-    if (!sub) return;
-    var open = sub.style.display === 'block';
-    sub.style.display = open ? 'none' : 'block';
-    var arrow = el.querySelector('.arrow');
-    if (arrow) arrow.classList.toggle('open', !open);
-}
+        // semua AJAX jQuery selalu pakai token terbaru
+        if (window.jQuery) {
+            jQuery.ajaxPrefilter(function(opt, orig, xhr) {
+                var m = document.querySelector('meta[name="csrf-token"]');
+                if (m) xhr.setRequestHeader('X-CSRF-TOKEN', m.getAttribute('content'));
+            });
+        }
+    })();
+
+    function toggleSubmenu(id, el) {
+        var sub = document.getElementById(id);
+        if (!sub) return;
+        var open = sub.style.display === 'block';
+        sub.style.display = open ? 'none' : 'block';
+        var arrow = el.querySelector('.arrow');
+        if (arrow) arrow.classList.toggle('open', !open);
+    }
 </script>

@@ -3154,7 +3154,22 @@ abort_unless(in_array($role, ['adminpasuruan', 'developer', 'manager', 'spvplann
         // year   -> periode_shipment_pasuruan
         // date / date_from / date_to -> tanggal_shipment_pasuruan
         $this->applyPeriodeShipmentPasuruan($baseQuery, $request);
-
+$lastUpdate = (clone $baseQuery)
+    ->whereRaw("TRIM(COALESCE(planner_pasuruan,'')) <> ''")
+    ->selectRaw('TRIM(planner_pasuruan) AS planner, MAX(updated_at) AS last_update')
+    ->groupByRaw('TRIM(planner_pasuruan)')
+    ->orderByDesc('last_update')
+    ->toBase()
+    ->get()
+    ->map(function ($r) {
+        $t = $r->last_update ? \Carbon\Carbon::parse($r->last_update) : null;
+        return [
+            'planner' => $r->planner,
+            'waktu'   => $t ? $t->format('d-m-Y H:i') : '-',
+            'lalu'    => $t ? $t->locale('id')->diffForHumans() : 'Belum pernah',
+            'lama'    => !$t || $t->lt(now()->subDay()),
+        ];
+    });
         if ($searchValue !== '') {
             $baseQuery->where(function ($q) use ($searchValue) {
                 $cols = [
@@ -3244,6 +3259,7 @@ abort_unless(in_array($role, ['adminpasuruan', 'developer', 'manager', 'spvplann
             'draw'            => $draw,
             'recordsTotal'    => $totalRecords,
             'recordsFiltered' => $recordsFiltered,
+            'lastUpdate'      => $lastUpdate,
             'data'            => $data,
         ]);
     }
