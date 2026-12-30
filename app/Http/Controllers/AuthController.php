@@ -70,6 +70,7 @@ class AuthController extends Controller
              'kota_import' => redirect()->route('kota.import.index'),
 'principle'   => redirect()->route('principle.index'),   // BARU
             'spv_pasuruan' => redirect()->route('spvpasuruan.admin'),
+                'admin' => redirect()->route('do.index'), 
 
             default => redirect('/dashboard'),
         };

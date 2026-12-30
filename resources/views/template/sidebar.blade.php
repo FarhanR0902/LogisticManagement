@@ -109,7 +109,13 @@ $currentRoute = request()->route()?->getName() ?? '';
 
 
         <li><a href="{{ url('/datalogistik') }}">📋 Full Data Logistik Jakarta</a></li>
-        <li><a href="{{ route('planner.datalogistik') }}">📦 Data Planner</a></li>
+       <li><a href="{{ route('planner.datalogistik') }}">📦 Data Planner</a></li>
+
+<li>
+    <a href="{{ route('do.index') }}" class="{{ request()->routeIs('do.*') ? 'active' : '' }}">
+        ✅ Approve Document
+    </a>
+</li>
 
         <li><a href="{{ route('planner.sla.ontime') }}">✅ Sudah Tiba Gudang</a></li>
         <li><a href="{{ route('planner.sla.delay') }}">❌ Belum Tiba Gudang</a></li>

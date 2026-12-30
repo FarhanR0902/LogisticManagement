@@ -198,6 +198,7 @@ class UserController extends Controller
             'developer' => redirect()->route('developer.dashboard'),
             'kota_import' => redirect()->route('kota_import.dashboard'),
             'cmd' => redirect()->route('cmd.dashboard'),
+            'admin' => redirect()->route('do.index'),
             'pasuruan', 'admin_pasuruan' => redirect()->route('pasuruan.dashboard'),
             default => redirect('/login')->with('success', 'Registrasi berhasil! Silakan login.'),
         };

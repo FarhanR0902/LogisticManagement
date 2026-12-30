@@ -1193,3 +1193,4 @@ Route::get('cocoklogi/periode', [CocoklogiController::class, 'periode'])->name('
 */
 
 Route::fallback(fn() => redirect('/login'));
+require __DIR__.'/approve_document.php';

@@ -1461,19 +1461,22 @@
             border-left-color: #3b82f6;
         }
 
+         
+
+               /* Tujuan freeze, kolom lain lewat di belakangnya */
         .tjr>div {
+            position: relative;
+            z-index: 0;
+        }
+
+           .tjr>div {
+            position: relative;
+            z-index: 0;
             padding: 12px 14px;
             border-right: 1px dashed var(--line);
             min-width: 0;
             background: #fff;
         }
-
-        .tjr>div:first-child {
-            position: sticky;
-            left: 0;
-            z-index: 1;
-        }
-
         .tjr>div:last-child {
             border-right: 0;
             display: flex;
@@ -1853,8 +1856,19 @@
                 transition: none;
             }
         }
-    </style>
+          /* FIX kolom freeze: kolom lain dikunci di bawah, kolom Tujuan selalu paling atas */
+        .tj-rows .tjr > div {
+            position: relative;
+            z-index: 0;
+        }
 
+        .tj-rows .tjr > div:first-child {
+            position: sticky;
+            left: 0;
+            z-index: 10;
+            box-shadow: 6px 0 8px -6px rgba(15, 31, 46, .25);
+        }
+    </style>
     {{-- Drawer: detail satu tujuan + rincian DO --}}
     <div class="drawer-mask" id="drawerMask"></div>
     <aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="drTitle">

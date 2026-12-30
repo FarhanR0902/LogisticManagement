@@ -1383,6 +1383,7 @@ $request->query->replace($asli);
             $r->lewat = $r->tahap === 'jalan' && $ts($r->estimasi_tiba) && $ts($r->estimasi_tiba) < $hari;
             $r->ok_tiba     = $tepat($r->sla_tiba);
             $r->ok_bongkar  = $r->tahap === 'selesai' ? $tepat($r->sla_bongkar) : null;
+            $r->kontrak = str_starts_with(trim((string) $r->no_shipment), '4500');
         }
 
         $persen = function ($c, $f) {
@@ -1394,11 +1395,13 @@ $request->query->replace($asli);
             ->sortBy([fn($a, $b) => [$a->tahap === 'selesai', $b->umur] <=> [$b->tahap === 'selesai', $a->umur]])
             ->groupBy(fn($r) => $r->sumber . '|' . ($r->no_shipment ?: 'id' . $r->id));
 
-        if ($request->tahap) {
-            $grup = $grup->filter(fn($g) => $g->contains(
-                fn($r) => $request->tahap === 'lewat' ? $r->lewat : $r->tahap === $request->tahap
-            ));
-        }
+      if ($request->tahap) {
+    $grup = $grup->filter(fn($g) => $g->contains(fn($r) => match ($request->tahap) {
+        'kontrak' => $r->kontrak,
+        'lewat'   => $r->lewat,
+        default   => !$r->kontrak && $r->tahap === $request->tahap,
+    }));
+}
 
         $page   = max(1, (int) $request->input('page', 1));
         $jmlHal = max(1, (int) ceil($grup->count() / 10));
@@ -1407,7 +1410,7 @@ $halaman = $grup->forPage($page, 10)->flatten(1)->values();
 $halaman->groupBy('sumber')->each(fn($d, $s) => $this->pakaiSumber($s)->detailRingkasan($d->values()));
         return view('ringkasan_unit_customer', [
             'total'   => $rows->count(),
-            'jumlah'  => $rows->countBy('tahap'),
+           'jumlah'  => $rows->countBy(fn($r) => $r->kontrak ? 'kontrak' : $r->tahap),
             'lewat'   => $rows->where('lewat', true)->count(),
             'slaTiba' => $persen($rows, 'ok_tiba'),
             'slaBongkar' => $persen($rows, 'ok_bongkar'),

@@ -646,13 +646,14 @@
             <h2 class="sek">Data Customer</h2>
             <div class="angka">
                 <a class="kartu {{ request('tahap') ? '' : 'aktif' }}" href="{{ $url(['tahap' => null, 'page' => null]) }}">Total tujuan<b>{{ $total }}</b></a>
+                <a class="kartu {{ request('tahap') === 'kontrak' ? 'aktif' : '' }}" href="{{ $url(['tahap' => 'kontrak', 'page' => null]) }}">Mobil kontrak<b>{{ $jumlah['kontrak'] ?? 0 }}</b></a>
                 @foreach($label as $k => [$nama])
                 <a class="kartu {{ request('tahap') === $k ? 'aktif' : '' }}" href="{{ $url(['tahap' => $k, 'page' => null]) }}">{{ $nama }}<b>{{ $jumlah[$k] ?? 0 }}</b></a>
                 @endforeach
             </div>
 
             <h2 class="sek">Daftar shipment</h2>
-           
+
             @forelse($items->groupBy(fn($m) => $m->sumber.'|'.($m->no_shipment ?: 'id'.$m->id)) as $grup)
             <div class="ship {{ $grup->count() > 1 ? 'banyak' : '' }}">
                 <div class="grup">Shipment {{ $grup->first()->no_shipment ?: '(belum ada nomor)' }} <span class="chip netral">{{ $grup->first()->sumber }}</span><span>{{ $grup->count() }} tujuan, {{ $grup->where('tahap', 'selesai')->count() }} selesai</span></div>
@@ -786,6 +787,7 @@
                     </div>
                 </dialog>
                 @endforeach
+                @if($grup->first()->kontrak) <span class="chip netral">Mobil kontrak</span>@endif
             </div>
             @empty
             <div class="kotak">Tidak ada shipment yang cocok. Ganti periode, kosongkan pencarian, atau klik Reset.</div>
