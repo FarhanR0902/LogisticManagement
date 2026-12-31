@@ -599,6 +599,9 @@
         <span class="badge bg-primary ms-2" style="font-size:13px;">
             {{ $periode === '__KOSONG__' ? 'Periode kosong' : $periode }}
         </span>
+        <span class="badge bg-info text-dark ms-2" style="font-size:13px;">
+            Shipment terakhir: {{ $shipmentTerakhir ? date('d/m/Y', strtotime($shipmentTerakhir)) : '-' }}
+        </span>
         <a href="{{ route('planner.periode') }}" class="btn btn-sm btn-outline-secondary ms-2">Ganti Periode</a>
         <span id="lockStatus" class="badge gray ms-2" style="font-size:13px;">Kunci: ...</span>
     </div>

@@ -805,6 +805,11 @@ a.badge.badge-red:hover{ filter:brightness(.93); }
 
 <!-- ============ ZONA ATAS (diganti tiap filter berubah) ============ -->
 <div id="zonaAtas">
+<div style="margin:0 0 10px;">
+    <span class="badge badge-green" style="font-size:13px;">
+        Shipment terakhir: {{ !empty($shipmentTerakhir) ? date('d/m/Y', strtotime($shipmentTerakhir)) : '-' }}
+    </span>
+</div>
 @php
     $persen = fn($n) => ($total_data ?? 0) > 0 ? number_format(($n / $total_data) * 100, 1) : '0.0';
 

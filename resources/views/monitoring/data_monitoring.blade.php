@@ -992,6 +992,9 @@
             {{-- Ganti periode = balik ke halaman pilih periode --}}
             <a href="{{ route('monitoring.periode') }}" class="btn btn-outline-primary">📅 Ganti Periode</a>
             <span id="periodeLabel" class="fw-bold"></span>
+            <span class="badge bg-info text-dark ms-2" style="font-size:13px;">
+            Shipment terakhir: {{ !empty($shipmentTerakhir) ? date('d/m/Y', strtotime($shipmentTerakhir)) : '-' }}
+        </span>
         </div>
 
         <div class="filter-box">
