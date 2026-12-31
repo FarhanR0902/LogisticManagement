@@ -12,6 +12,7 @@ use App\Http\Controllers\CocoklogiController;
 |--------------------------------------------------------------------------
 */
 use App\Http\Controllers\Sales\SalesGabunganController;
+use App\Http\Controllers\Sales\BookingContainerController;
 use App\Http\Controllers\Spv\SpvPlannerGabunganController;
 use App\Http\Controllers\Spv\SpvMonitoringGabunganController;
 use App\Http\Controllers\KpiController;
@@ -477,6 +478,17 @@ Route::prefix('sales')->name('sales.')->group(function () {
         Route::get('/data-logistik/export', [SalesController::class, 'dataLogistikExport'])->name('logistik.export');
     });
     // ... sisanya tetap
+
+        // ===== BOOKING CONTAINER =====
+    Route::middleware(['auth', 'role:sales,manager,developer'])
+        ->prefix('booking')->name('booking.')
+        ->controller(BookingContainerController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::put('/{id}', 'update')->name('update');
+            Route::delete('/{id}', 'destroy')->name('destroy');
+            Route::post('/{id}/acc', 'acc')->name('acc');
+        });
     // ===== SUMMARY =====
     Route::get('/summary-area', [SalesController::class, 'summaryArea'])->name('summary.area');
     Route::get('/summary-area/{area}', [SalesController::class, 'summaryAreaDetail'])->name('summary.area.detail');

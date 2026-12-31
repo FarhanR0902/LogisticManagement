@@ -521,6 +521,15 @@ $currentRoute = request()->route()?->getName() ?? '';
         <li><a href="{{ route('sales.bongkar.delay') }}">⏳ Bongkar Delay</a></li>
 
         @endif
+        {{-- ================= BOOKING CONTAINER ================= --}}
+@if(in_array($role, ['sales', 'manager', 'developer']))
+<li>
+    <a href="{{ route('sales.booking.index') }}"
+        class="{{ request()->routeIs('sales.booking.*') ? 'active' : '' }}">
+        📦 Booking Container
+    </a>
+</li>
+@endif
         {{-- ================= PRINCIPLE ================= --}}
         @if(in_array($role, ['principle', 'developer']))
         <a href="{{ route('principle.dashboard') }}" class="{{ request()->routeIs('principle.dashboard') ? 'active' : '' }}">
