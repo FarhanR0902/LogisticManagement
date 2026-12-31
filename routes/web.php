@@ -525,6 +525,10 @@ Route::prefix('sales')->name('sales.')->group(function () {
     Route::get('/pasuruan/bongkar/delay', [SalesController::class, 'bongkarDelayPasuruan'])->name('pasuruan.bongkar.delay');
 });
 
+Route::get('/monitoring-input', [\App\Http\Controllers\MonitoringInputController::class, 'index'])
+    ->middleware(['auth', 'role:manager,spvplanner,spvmonitoring,developer'])
+    ->name('monitoring.input');
+
 Route::middleware(['auth'])->prefix('spvplanner')->group(function () {
     // ===== DASHBOARD GABUNGAN (Jakarta + Pasuruan) =====
     Route::get('/gabungan', [SpvPlannerGabunganController::class, 'dashboard'])

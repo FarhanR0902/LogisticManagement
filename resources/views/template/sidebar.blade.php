@@ -640,6 +640,9 @@ $currentRoute = request()->route()?->getName() ?? '';
             </a>
         </li>
         @endif
+        @if(in_array($role, ['manager','spvplanner','spvmonitoring','developer']))
+<li><a href="{{ route('monitoring.input') }}">🕒 Monitoring Input</a></li>
+@endif
         {{-- ================= ACCOUNT ================= --}}
 
 
