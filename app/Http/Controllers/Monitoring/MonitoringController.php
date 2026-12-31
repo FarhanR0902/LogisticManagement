@@ -717,11 +717,19 @@ use App\Exports\XlsxSlicerInjector;
             LogistikPengiriman::whereNotNull('pic_monitoring')
                 ->distinct()->orderBy('pic_monitoring')->pluck('pic_monitoring'));
 
+            // tanggal_shipment paling baru di periode yang dipilih (sama dengan halaman Pilih Periode)
+            $q = DB::table('logistik_pengiriman');
+            $this->kecualikanShipment($q);
+            $shipmentTerakhir = $q
+                ->whereIn(DB::raw("COALESCE(NULLIF(TRIM(periode_shipment),''),'__kosong__')"), $periode)
+                ->max('tanggal_shipment');
+
             return view('monitoring.data_monitoring', compact(
                 'periode',
                 'areaList',
                 'picList',
-                'distChannelList'
+                'distChannelList',
+                'shipmentTerakhir'
             ));
         }
 

@@ -1215,12 +1215,15 @@ class PlannerController extends Controller
             ->whereNotNull('mobil')
             ->get());
 
+        // tanggal_shipment paling baru di periode yang dipilih
+        $shipmentTerakhir = $this->filterPeriode($this->repQuery(), $request)->max('tanggal_shipment');
+
         // 9 list dropdown master diambil dari cache
         return view(
             'planner.data_planner',
             array_merge(
                 $this->masterLists(),
-                compact('planners', 'tarifPengiriman', 'periode')
+                compact('planners', 'tarifPengiriman', 'periode', 'shipmentTerakhir')
             )
         );
     }

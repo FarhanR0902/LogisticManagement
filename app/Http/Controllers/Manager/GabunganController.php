@@ -682,6 +682,10 @@ if (count($bongkar) === 1) {
         }
         $data['lastUpdate'] = $this->lastUpdateUser($request);
 
+        // tanggal_shipment paling baru sesuai filter yang sedang dipakai
+        $data['shipmentTerakhir'] = $this->applyFilter($this->src($this->kolomDashboard()), $request)
+            ->max('tanggal_shipment');
+
         Log::info('dashboard gabungan', ['kelas' => class_basename(static::class), 'ms' => round((microtime(true) - $t0) * 1000)]);
 
         return view($this->dashboardView, $data)->with([
